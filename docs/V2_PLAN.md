@@ -150,22 +150,31 @@ The router module stays the single front door for writes.
 
 ### Day 3: Plan engine (read-only)
 
-- [ ] CSV template in `samples/`.
-- [ ] `New-ZtUser` sets `employeeId` + `employeeType = "ZeroTouch"`; the existing single-user Joiner form gains an `employeeId` field (Dart model, `toJson`, `run.ps1`, router mapping).
-- [ ] **One-time adoption script:** tag users already created by ZeroTouch with `employeeId` + `employeeType = "ZeroTouch"` so the first roster sync does not see them as leavers. Defaults to dry run, like Mover/Leaver.
-- [ ] `engine/ZeroTouchRoster.psm1` + `Copy-Engine.ps1` updated to include it.
-- [ ] `Get-ZtProvisioningPlan`:
-  - [ ] Server-side validation: required fields, duplicates within the file, unknown departments, unsupported `userType`
-  - [ ] Roster diff on `employeeId` within managed scope
-  - [ ] Mover detection (department, title, manager) mapped to group/license changes via the `departments` config
-  - [ ] Synced users (`onPremisesSyncEnabled = true`): cloud-side actions only; identity changes flagged "Must be done in AD"
-  - [ ] Hybrid tenant warning for new joiners
-  - [ ] License seat check via `subscribedSkus` (when no SKU is configured, report it as simulated, matching the engine's free-tier behavior)
-  - [ ] Guardrail: more than 10% of managed users leaving sets `guardrailTriggered = true`
-- [ ] New HTTP trigger: `POST /bulk-import?mode=plan`.
-- [ ] First Pester suite in `engine/tests/`, with mocked Graph calls for every action type, the guardrail, synced users, out-of-scope users and validation errors. Wire it into `ci.yml`.
+- [x] CSV template in `samples/`.
+- [x] `New-ZtUser` sets `employeeId` + `employeeType = "ZeroTouch"`; the existing single-user Joiner form gains an `employeeId` field (Dart model, `toJson`, `run.ps1`, router mapping).
+- [x] **One-time adoption script:** tag users already created by ZeroTouch with `employeeId` + `employeeType = "ZeroTouch"` so the first roster sync does not see them as leavers. Defaults to dry run, like Mover/Leaver.
+- [x] `engine/ZeroTouchRoster.psm1` + `Copy-Engine.ps1` updated to include it.
+- [x] `Get-ZtProvisioningPlan`:
+  - [x] Server-side validation: required fields, duplicates within the file, unknown departments, unsupported `userType`
+  - [x] Roster diff on `employeeId` within managed scope
+  - [x] Mover detection (department, title, manager) mapped to group/license changes via the `departments` config
+  - [x] Synced users (`onPremisesSyncEnabled = true`): cloud-side actions only; identity changes flagged "Must be done in AD"
+  - [x] Hybrid tenant warning for new joiners
+  - [x] License seat check via `subscribedSkus` (when no SKU is configured, report it as simulated, matching the engine's free-tier behavior)
+  - [x] Guardrail: more than 10% of managed users leaving sets `guardrailTriggered = true`
+- [x] New HTTP trigger: `POST /bulk-import?mode=plan`.
+- [x] First Pester suite in `engine/tests/`, with mocked Graph calls for every action type, the guardrail, synced users, out-of-scope users and validation errors. Wire it into `ci.yml`.
 
 **Acceptance:** plan endpoint makes zero write calls to Graph (verified by tests); Pester suite green in CI.
+
+**Day 3 outcome (2026-12-05): built, 58 Pester tests green locally; CI run pending on the PR.** A read-only plan against the real tenant (sample roster, 3 joiners) matched expectations.
+- Decisions: the single-user Joiner **requires** `employeeId` in the form and `run.ps1` (max 16 characters, the Entra limit); the engine, CLI and watcher keep it optional with a WARN. `POST /api/bulk-import?mode=plan` takes the roster as **raw CSV text** (`Content-Type: text/csv`), parsed server-side; the response is `{ ok, mode, plan }`.
+- One source for department rules: `Get-ZtDepartmentRule` (Common) feeds Joiner, Mover and the plan, so the plan describes what apply does. It reads `departments` and falls back to the v1 `departmentGroupMap` + `licenseSkuPartNumber` when that section is absent. The live `engine/config.json` (and the `ZT_CONFIG_JSON` secret) still has no `departments` section: it works through the fallback, but should be migrated.
+- Plan shape, beyond section 2.3: rows also carry `rowNumber`, `displayName`, `department`, `changes[]` (`attribute`, `from`, `to`); `issues[]` items are `{ severity, code, message }`; `manager` is `{ employeeId, userPrincipalName, pending }`. The summary adds `blockingErrors`, `managedUsers`, `activeManagedUsers`, `hybridTenant`, `warnings[]`, and a top-level `groups` map (id to display name).
+- Plan rules worth knowing: a blank optional field (`jobTitle`, `managerEmployeeId`) means "not managed", never "clear it". A configured SKU missing from the tenant is simulated and left out of the per-user diff, so a free tenant still reaches `NoChange`. Already disabled managed users are not leavers; a roster row matching one is an `Error` (re-hire is manual in v2). Conflicts with out-of-scope accounts are reported without naming them (the plan endpoint becomes public on Day 6). The guardrail denominator is active managed users, and exactly 10% does not trigger.
+- **For Day 4 (apply):** `Invoke-ZtMove` sets the department and groups only: it does not set `jobTitle` or the manager, nor add/remove licenses, all of which the plan can contain. `Invoke-ZtOffboarding` disables the account and resets the password with `Update-MgUser`, which a synced leaver must not get (rule 4). Both need extending, which conflicts with "no new write code": decide on Day 4.
+- Local `func start` with the SecretStore vault: the worker cannot answer the vault password prompt, so a plan returns an empty 500 locally. Azure is unaffected (no SecretManagement module there; secrets come from `Zt_*` App Settings). `func start` also generates a `requirements.psd1`: delete it, Flex has no managed dependencies.
+- Not done yet: running the adoption script against the tenant (writes, needs the owner's go-ahead) and adding `PowerShell — Pester` as a required check in the `protect-master` ruleset.
 
 ### Day 4: Apply engine + UI
 
