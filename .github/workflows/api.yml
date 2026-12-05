@@ -1,0 +1,94 @@
+name: API (Azure Function)
+
+# Merge to master: Copy-Engine.ps1 (engine -> shared/, pinned Graph modules ->
+# Modules/), publish to the Flex Consumption app, then a smoke test that makes
+# no tenant writes. Never publishes a stale shared/: it is rebuilt on every run.
+# Setup: docs/DEPLOYMENT.md, Phase 8.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'engine/**'
+      - 'azure-function/**'
+      - 'scripts/Copy-Engine.ps1'
+      - '.github/workflows/api.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for azure/login
+
+jobs:
+  deploy:
+    name: Build + publish Function
+    runs-on: ubuntu-latest
+    environment: production        # OIDC subject + branch rule: only master can deploy
+    concurrency:
+      group: azure-deploy          # shared with infra.yml: never two deploys at once
+      cancel-in-progress: false
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      FUNCTION_APP: ${{ vars.AZURE_FUNCTIONAPP_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache bundled Graph modules
+        uses: actions/cache@v6
+        with:
+          path: azure-function/Modules
+          # The pinned Graph version lives in Copy-Engine.ps1, so its hash is the key.
+          key: graph-modules-${{ hashFiles('scripts/Copy-Engine.ps1') }}
+
+      - name: Copy engine + bundle Graph modules
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          ./scripts/Copy-Engine.ps1
+
+      - name: Verify package contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($m in 'ZeroTouch.Common', 'ZeroTouchOnboarding', 'ZeroTouchOffboarding', 'ZeroTouchLifecycle') {
+            $shared = "azure-function/shared/$m.psm1"
+            if ((Get-FileHash $shared).Hash -ne (Get-FileHash "engine/$m.psm1").Hash) { throw "$shared is stale" }
+          }
+          $bundled = @(Get-ChildItem azure-function/Modules -Directory).Count
+          if ($bundled -lt 5) { throw "Only $bundled Graph modules bundled, expected 5." }
+          if (Test-Path azure-function/shared/config.json) { throw 'config.json must not ship; config comes from ZT_CONFIG_JSON.' }
+          "Package OK: 4 engine modules, $bundled Graph modules." | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publish to Flex Consumption
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ env.FUNCTION_APP }}
+          package: azure-function
+          sku: flexconsumption
+          remote-build: false        # modules are bundled; nothing to build server-side
+          respect-funcignore: true   # same exclusions as 'func azure functionapp publish'
+
+      - name: Smoke test (no tenant writes)
+        shell: pwsh
+        run: |
+          # An invalid action is rejected with 400 before any Graph call. It proves the
+          # new package is serving and the host key works, without touching the tenant.
+          # The full Joiner/Mover/Leaver check stays manual: scripts/Test-Endpoint.ps1.
+          $key = az functionapp keys list -g $env:RESOURCE_GROUP -n $env:FUNCTION_APP --query functionKeys.default -o tsv
+          Write-Output "::add-mask::$key"
+          $url = "https://$(az functionapp show -g $env:RESOURCE_GROUP -n $env:FUNCTION_APP --query defaultHostName -o tsv)/api/LifecycleHttp"
+          $body = '{"action":"Bogus"}'
+          for ($i = 1; $i -le 10; $i++) {
+            $r = Invoke-WebRequest $url -Method Post -Body $body -ContentType 'application/json' `
+              -Headers @{ 'x-functions-key' = $key } -SkipHttpErrorCheck
+            Write-Output "Attempt ${i}: HTTP $($r.StatusCode)"
+            if ($r.StatusCode -eq 400 -and $r.Content -match 'Invalid action') { 'Smoke test passed.' | Add-Content $env:GITHUB_STEP_SUMMARY; exit 0 }
+            Start-Sleep -Seconds 15     # cold start after a deploy can take a while
+          }
+          throw 'Smoke test failed: the Function did not answer 400 to an invalid action.'
