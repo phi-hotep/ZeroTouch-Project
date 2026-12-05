@@ -38,7 +38,7 @@ function Get-ZtProp {
         This one function handles both shapes correctly.
     #>
     param(
-        [Parameter(Mandatory)]$InputObject,
+        [Parameter(Mandatory)][AllowNull()]$InputObject,
         [Parameter(Mandatory)][string]$Name,
         $Default = $null
     )
@@ -175,7 +175,7 @@ function Get-ZtConfiguredGroupId {
             $seen.Add("$v".ToLower())
         }
     }
-    return , $seen.ToArray()
+    return $seen.ToArray()
 }
 
 function Get-ZtDepartmentRuleSet {
@@ -193,7 +193,7 @@ function Get-ZtDepartmentRuleSet {
     #>
     param($Config = (Get-ZtConfig))
 
-    $defaults = Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds')
+    $defaults = [string[]]@(Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds'))
     $rules    = [System.Collections.Generic.List[object]]::new()
 
     $departments = Get-ZtProp $Config 'departments'
@@ -202,18 +202,18 @@ function Get-ZtDepartmentRuleSet {
             $departments.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Name = $_.Key; Value = $_.Value } }
         } else { $departments.PSObject.Properties }
         foreach ($p in $entries) {
-            $deptGroups = Get-ZtConfiguredGroupId (Get-ZtProp $p.Value 'groupIds')
+            $deptGroups = [string[]]@(Get-ZtConfiguredGroupId (Get-ZtProp $p.Value 'groupIds'))
             $skus       = @(@(Get-ZtProp $p.Value 'licenseSkus') | Where-Object { $_ })
             $fmt        = Get-ZtProp $p.Value 'upnFormat'
             $rules.Add([pscustomobject]@{
                     Department         = [string]$p.Name
-                    GroupIds           = Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups))
+                    GroupIds           = [string[]]@(Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups)))
                     DepartmentGroupIds = $deptGroups
                     LicenseSkus        = [string[]]$skus
                     UpnFormat          = if ($fmt) { [string]$fmt } else { '{givenName}.{surname}' }
                 })
         }
-        return , $rules.ToArray()
+        return $rules.ToArray()
     }
 
     # Legacy v1 shape.
@@ -224,17 +224,17 @@ function Get-ZtDepartmentRuleSet {
             $map.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Name = $_.Key; Value = $_.Value } }
         } else { $map.PSObject.Properties }
         foreach ($p in $entries) {
-            $deptGroups = Get-ZtConfiguredGroupId $p.Value
+            $deptGroups = [string[]]@(Get-ZtConfiguredGroupId $p.Value)
             $rules.Add([pscustomobject]@{
                     Department         = [string]$p.Name
-                    GroupIds           = Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups))
+                    GroupIds           = [string[]]@(Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups)))
                     DepartmentGroupIds = $deptGroups
                     LicenseSkus        = [string[]]@(@($legacySku) | Where-Object { $_ })
                     UpnFormat          = '{givenName}.{surname}'
                 })
         }
     }
-    return , $rules.ToArray()
+    return $rules.ToArray()
 }
 
 function Get-ZtDepartmentRule {
@@ -258,7 +258,7 @@ function Get-ZtDepartmentRule {
     $legacySku = if (Get-ZtProp $Config 'departments') { $null } else { Get-ZtProp $Config 'licenseSkuPartNumber' }
     return [pscustomobject]@{
         Department         = $Department
-        GroupIds           = Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds')
+        GroupIds           = [string[]]@(Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds'))
         DepartmentGroupIds = [string[]]@()
         LicenseSkus        = [string[]]@(@($legacySku) | Where-Object { $_ })
         UpnFormat          = '{givenName}.{surname}'
