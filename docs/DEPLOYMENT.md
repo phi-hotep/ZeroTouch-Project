@@ -122,31 +122,93 @@ slow (cold start while Graph modules load); that's expected.
 
 ---
 
-## Phase 4 — Deploy to Azure
+## Phase 4 — Deploy to Azure (Bicep)
+
+All infrastructure is declared in `infra/` (Bicep) and lands in one resource
+group:
+
+| Resource | Notes |
+|---|---|
+| Function App + plan | **Flex Consumption** (FC1, Linux), PowerShell 7.6, 0 always-ready instances, max 2 instances, HTTPS only, system-assigned managed identity |
+| Storage account | Host storage + deployment package container. Shared-key access **disabled**; the Function reaches it with its identity |
+| Key Vault | RBAC mode. Holds `Zt-TenantId`, `Zt-ClientId`, `Zt-ClientSecret`, `Zt-SendGridKey` |
+| Log Analytics + App Insights | Daily ingestion cap (0.1 GB), 30-day retention |
+| Budget | CA$5/month on the resource group, alerts at 50% and 100% to Owners |
+
+How settings reach the engine (no engine code knows it's in Azure):
+
+- **Secrets:** the `Zt_*` App Settings are Key Vault references
+  (`@Microsoft.KeyVault(...)`). They surface as ordinary env vars, so
+  `Get-ZtSecret` resolves them exactly as before.
+- **Config:** the whole of `engine/config.json` is delivered as the
+  `ZT_CONFIG_JSON` App Setting (Bicep parameter `ztConfigJson`), read first by
+  `Get-ZtConfig`. `shared/config.json` is excluded from the package by
+  `.funcignore`.
+- **Graph modules:** Flex has no managed dependencies, so `Copy-Engine.ps1`
+  bundles pinned Graph submodules into `azure-function/Modules/`.
+
+### 4.1 Parameters (once)
+
+```powershell
+Copy-Item infra/main.sample.bicepparam infra/main.bicepparam   # gitignored
+#   corsAllowedOrigins   your web app origin(s)
+#   deployerPrincipalId  az ad signed-in-user show --query id -o tsv
+#   budgetStartDate      first day of the current month, then never change it
+```
+
+`ztConfigJson` is read from `engine/config.json`, so fill that in first
+(Phase 2).
+
+### 4.2 Infrastructure
 
 ```powershell
 az login
-./scripts/Deploy-Azure.ps1 -StorageAccount stzerotouch<unique>
+az provider register -n Microsoft.KeyVault --wait      # once per subscription
+az group create -n rg-zerotouch-v2 -l canadacentral
+az deployment group what-if -g rg-zerotouch-v2 -f infra/main.bicep -p infra/main.bicepparam
+az deployment group create  -g rg-zerotouch-v2 -n zt-infra -f infra/main.bicep -p infra/main.bicepparam
 ```
 
-The script idempotently creates the resource group, storage account, and
-Function App (PowerShell 7.4, Consumption plan, Functions v4), sets the four
-secrets as App Settings, populates `shared/`, and publishes.
+Note the outputs (`functionAppName`, `keyVaultName`, `functionBaseUrl`).
+Re-running the same command is safe: Bicep converges, it doesn't duplicate.
 
-Get the URL and function key:
+### 4.3 Secrets (once, and on rotation)
+
+Secrets never go through Bicep or CI. Copy them from your local SecretStore
+vault (Phase 2) into Key Vault, then restart so the references re-resolve:
+
 ```powershell
-az functionapp function keys list --name func-zerotouch `
-  --resource-group rg-zerotouch --function-name LifecycleHttp
+./scripts/Set-ZtKeyVaultSecrets.ps1 -KeyVaultName <keyVaultName>
+az functionapp restart -g rg-zerotouch-v2 -n <functionAppName>
 ```
 
-Test the deployed endpoint:
+If a SendGrid key was stored, set `enableSendGrid = true` in
+`main.bicepparam` and re-run 4.2. Without it, email simulates.
+
+### 4.4 Code
+
 ```powershell
-./scripts/Test-Endpoint.ps1 `
-  -BaseUrl https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
-  -FunctionKey <key>
+./scripts/Copy-Engine.ps1          # engine -> shared/, Graph modules -> Modules/
+cd azure-function
+func azure functionapp publish <functionAppName>
 ```
 
-**Checkpoint:** same JSON responses, now from `*.azurewebsites.net`.
+### 4.5 Test
+
+Use the **host** `default` key (on Flex, the per-function key list is empty):
+
+```powershell
+$key = az functionapp keys list -g rg-zerotouch-v2 -n <functionAppName> `
+  --query functionKeys.default -o tsv
+./scripts/Test-Endpoint.ps1 -BaseUrl <functionBaseUrl> -FunctionKey $key `
+  -TestDomain <yourtenant>.onmicrosoft.com
+```
+
+**Checkpoint:** the script prints PASS for all five cases and exits 0.
+
+> **HTTP time limit.** `host.json` sets `functionTimeout` to 10 min, but an
+> HTTP-triggered call is cut off by the Azure front end after **~230 s**
+> regardless. Size any long-running synchronous work against 230 s.
 
 ---
 
@@ -242,7 +304,9 @@ empty Function URL and the form fails at submit time with
 |---|---|
 | Insufficient privileges (Graph) | Admin consent not granted, or a permission missing. Wait 5–15 min after consent. |
 | License stage always SIMULATING | No matching SKU with free units. Set `licenseSkuPartNumber` to `POWERAPPS_DEV`. |
-| Cold-start timeout on first call | Confirm `requirements.psd1` lists only the 5 submodules, not the full `Microsoft.Graph`. |
+| Engine loads but Graph cmdlets are missing | `azure-function/Modules/` wasn't bundled. Run `Copy-Engine.ps1` (without `-SkipModules`) and re-publish. |
+| `Secret ... not found` or Graph auth fails right after deploy | Key Vault references not resolved yet: seed the vault (4.3), then `az functionapp restart`. Portal → Function App → Environment variables shows each reference's status. |
+| 401 with a key from `function keys list` | On Flex that list is empty; use the host key (`az functionapp keys list --query functionKeys.default`). |
 | CORS error in browser console | Run `az functionapp cors add` for the exact Flutter origin. |
 | SendGrid 403 / sender not verified | Verify the Single Sender and match `senderEmail` to it. |
 | `Get-ZtSecret: secret not found` | App Setting names must be `Zt_TenantId` etc. (underscores). |
@@ -258,10 +322,9 @@ empty Function URL and the form fails at submit time with
   in dev tools). For production, enable **Entra ID authentication (Easy Auth)**
   on the Function App and have Flutter sign the user in with OIDC; the Function
   validates the bearer token — no key to expose.
-- **Client secret in plaintext** (App Setting) → move to **Azure Key Vault +
-  system-assigned managed identity**, referenced as
-  `@Microsoft.KeyVault(SecretUri=...)`. The secret then exists in plaintext
-  nowhere.
+- **Secrets** are in Key Vault, read through the Function's managed identity
+  (done in v2). Next step (v2.1): a managed identity for Graph itself, which
+  removes the client secret entirely.
 - **Durable tombstones** → point `ZT_LOG_DIR` at a mounted Azure File share, or
   extend `Save-ZtTombstone` to push to Blob Storage. The console log (App
   Insights) already carries the record as a fallback.

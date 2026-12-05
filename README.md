@@ -64,7 +64,7 @@ ZeroTouch-Project/
 ├── azure-function/             HTTP trigger layer (deploy target)
 │   ├── host.json                      Functions v4 config + App Insights sampling
 │   ├── profile.ps1                    cold-start: sets ZT_LOG_DIR, loads the engine
-│   ├── requirements.psd1              5 targeted Graph submodules
+│   ├── Modules/                       pinned Graph submodules, bundled by Copy-Engine.ps1
 │   ├── local.settings.sample.json     copy to local.settings.json, fill in 4 secrets
 │   ├── shared/                        populated at deploy time (Copy-Engine.ps1)
 │   └── LifecycleHttp/
@@ -84,10 +84,16 @@ ZeroTouch-Project/
 │       ├── pages/intake_page.dart              form + conditional fields
 │       └── theme/app_theme.dart                Material 3, teal seed #0F6E56
 │
+├── infra/                      Bicep: Flex Consumption Function, Storage, Key Vault,
+│   │                             App Insights + Log Analytics, budget
+│   ├── main.bicep
+│   ├── main.sample.bicepparam         copy to main.bicepparam and fill in
+│   └── modules/
+│
 ├── scripts/                    deployment automation
-│   ├── Copy-Engine.ps1                populate azure-function/shared/
-│   ├── Deploy-Azure.ps1               idempotent provision + publish
-│   └── Test-Endpoint.ps1              smoke-test all three actions
+│   ├── Copy-Engine.ps1                populate shared/ + bundle Graph modules
+│   ├── Set-ZtKeyVaultSecrets.ps1      seed Key Vault from the local secret vault
+│   └── Test-Endpoint.ps1              smoke-test all three actions (exit 1 on failure)
 │
 ├── docs/
 │   ├── DEPLOYMENT.md                  full step-by-step runbook
@@ -140,14 +146,21 @@ cd azure-function
 Copy-Item local.settings.sample.json local.settings.json   # fill in the 4 secrets
 func start
 # in another terminal:
-./scripts/Test-Endpoint.ps1 -BaseUrl http://localhost:7071/api/LifecycleHttp
+./scripts/Test-Endpoint.ps1 -BaseUrl http://localhost:7071/api/LifecycleHttp `
+  -TestDomain <yourtenant>.onmicrosoft.com
 ```
 
 ### 6. Deploy
 ```powershell
 az login
-./scripts/Deploy-Azure.ps1 -StorageAccount stzerotouch<unique>
+Copy-Item infra/main.sample.bicepparam infra/main.bicepparam   # fill in
+az group create -n rg-zerotouch-v2 -l canadacentral
+az deployment group create -g rg-zerotouch-v2 -f infra/main.bicep -p infra/main.bicepparam
+./scripts/Set-ZtKeyVaultSecrets.ps1 -KeyVaultName <keyVaultName output>
+./scripts/Copy-Engine.ps1
+cd azure-function; func azure functionapp publish <functionAppName output>
 ```
+Step by step, with the why: `docs/DEPLOYMENT.md` Phase 4.
 
 ### 7. Connect Flutter
 ```powershell
