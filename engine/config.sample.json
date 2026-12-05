@@ -5,22 +5,12 @@
   "usageLocation": "CA",
   "senderEmail": "onboarding@yourverifieddomain.com",
 
-  "licenseSkuPartNumber": "POWERAPPS_DEV",
-  "_licenseNote": "Use a SkuPartNumber that exists in YOUR tenant (Get-MgSubscribedSku). POWERAPPS_DEV = the free Developer Plan. If it isn't found, the engine SIMULATES this stage (no error).",
-
   "defaultGroupIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
-  "_defaultGroupNote": "Replace the placeholder GUID with a real 'all staff' group object id, or leave it. The engine skips the all-zeros placeholder automatically.",
+  "_defaultGroupNote": "Groups every managed user gets, whatever the department. Replace the placeholder GUID with a real 'all staff' group object id, or leave it. The engine skips the all-zeros placeholder automatically.",
 
-  "departmentGroupMap": {
-    "Engineering": ["<Engineering group object id>"],
-    "Sales":       ["<Sales group object id>"],
-    "Finance":     ["<Finance group object id>"]
-  },
-  "_departmentGroupMapNote": "Read by the current Joiner/Mover code. Superseded by 'departments' below; it is removed once the engine reads 'departments' (v2 Day 3). Until then, keep the group ids in both places identical.",
-
-  "_departmentsNote": "v2 department rules: what each department gets. Keys must match the 'department' column of the roster CSV exactly. upnFormat tokens: {givenName}, {surname}. Values are lowercased and stripped to [a-z0-9.], then suffixed with @upnDomain.",
+  "_departmentsNote": "Department rules: what each department gets. Read by Joiner, Mover and the roster plan alike. Keys must match the 'department' column of the roster CSV exactly (case-sensitive). licenseSkus: SkuPartNumbers that exist in YOUR tenant (Get-MgSubscribedSku); POWERAPPS_DEV is the free Developer Plan; a SKU not found is SIMULATED, not an error. upnFormat tokens: {givenName}, {surname}; accents are folded, values lowercased and stripped to [a-z0-9.], then suffixed with @upnDomain. Legacy: a config without 'departments' still works through the v1 keys 'departmentGroupMap' + 'licenseSkuPartNumber'.",
   "departments": {
     "Engineering": {
       "groupIds":    ["<Engineering group object id>"],

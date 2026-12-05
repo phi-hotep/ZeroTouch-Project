@@ -86,8 +86,8 @@ cd engine
 
 # 3. Fill in config.json
 Copy-Item config.sample.json config.json
-#   set upnDomain, licenseSkuPartNumber (POWERAPPS_DEV), defaultGroupIds,
-#   departmentGroupMap (your group object ids), senderEmail
+#   set upnDomain, defaultGroupIds, senderEmail, and 'departments'
+#   (per department: your group object ids, licenseSkus such as POWERAPPS_DEV)
 
 # 4. Run one Joiner
 ./Invoke-Lifecycle.ps1 -Action Joiner -FirstName Ada -LastName Byron `
@@ -466,7 +466,7 @@ through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 | Symptom | Cause / fix |
 |---|---|
 | Insufficient privileges (Graph) | Admin consent not granted, or a permission missing. Wait 5–15 min after consent. |
-| License stage always SIMULATING | No matching SKU with free units. Set `licenseSkuPartNumber` to `POWERAPPS_DEV`. |
+| License stage always SIMULATING | No matching SKU with free units. Put `POWERAPPS_DEV` in the department's `licenseSkus`. |
 | Engine loads but Graph cmdlets are missing | `azure-function/Modules/` wasn't bundled. Run `Copy-Engine.ps1` (without `-SkipModules`) and re-publish. |
 | `Secret ... not found` or Graph auth fails right after deploy | Key Vault references not resolved yet: seed the vault (4.3), then `az functionapp restart`. Portal → Function App → Environment variables shows each reference's status. |
 | 401 with a key from `function keys list` | On Flex that list is empty; use the host key (`az functionapp keys list --query functionKeys.default`). |

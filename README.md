@@ -120,7 +120,7 @@ secret, security groups, and a license SKU. See `docs/DEPLOYMENT.md` §Phase 1.
 ```powershell
 cd engine
 Copy-Item config.sample.json config.json
-# edit config.json: upnDomain, group object ids, licenseSkuPartNumber, senderEmail
+# edit config.json: upnDomain, defaultGroupIds, departments (groups, license SKUs), senderEmail
 ./Setup-Secrets.ps1          # stores the 4 secrets in the local vault
 ```
 

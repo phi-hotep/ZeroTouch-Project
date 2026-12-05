@@ -23,7 +23,7 @@
 
     Usage:
         Import-Module ./ZeroTouchLifecycle.psm1 -Force
-        Invoke-ZtLifecycle -Request ([pscustomobject]@{ Action='Joiner'; FirstName='Ada'; LastName='Byron'; Department='Engineering'; JobTitle='Dev'; PersonalEmail='ada@x.com' })
+        Invoke-ZtLifecycle -Request ([pscustomobject]@{ Action='Joiner'; EmployeeId='E1001'; FirstName='Ada'; LastName='Byron'; Department='Engineering'; JobTitle='Dev'; PersonalEmail='ada@x.com' })
         Invoke-ZtLifecycle -Request ([pscustomobject]@{ Action='Leaver'; Identity='ada.byron@tenant.onmicrosoft.com' }) -Confirm:$false
         Invoke-ZtLifecycle -Request ([pscustomobject]@{ Action='Mover';  Identity='ada.byron@tenant.onmicrosoft.com'; NewDepartment='Sales' })
 #>
@@ -62,18 +62,19 @@ function Invoke-ZtMove {
         Update-MgUser -UserId $user.Id -Department $NewDepartment -ErrorAction Stop
     }
 
-    # Grant the new department's groups (+ defaults), reusing the onboarding stage
-    $newGroupIds = @($cfg.defaultGroupIds)
-    $deptProp = $cfg.departmentGroupMap.PSObject.Properties | Where-Object Name -EQ $NewDepartment
-    if ($deptProp) { $newGroupIds += $deptProp.Value }
-    $newGroupIds = $newGroupIds | Where-Object { $_ -and $_ -notmatch '^0{8}-0{4}-0{4}-0{4}-0{12}$' } | Select-Object -Unique
+    # Grant the new department's groups (+ defaults), reusing the onboarding stage.
+    # Same department rule the Joiner and the roster plan use.
+    $rule = Get-ZtDepartmentRule -Department $NewDepartment -Config $cfg
+    if (-not $rule.Known) {
+        Write-ZtLog "Department '$NewDepartment' is not configured: default groups only." -Level WARN
+    }
+    $newGroupIds = $rule.GroupIds
     if ($newGroupIds) { Add-ZtUserToGroups -UserId $user.Id -GroupIds $newGroupIds -Confirm:$false -WhatIf:$isWhatIf | Out-Null }
 
     # Optionally remove access tied to OTHER departments
     if ($RemoveStale) {
-        $keep = @($cfg.defaultGroupIds) + @($newGroupIds)
-        $allDeptGroupIds = @()
-        foreach ($p in $cfg.departmentGroupMap.PSObject.Properties) { $allDeptGroupIds += $p.Value }
+        $keep = @($newGroupIds)
+        $allDeptGroupIds = @(foreach ($r in (Get-ZtDepartmentRuleSet -Config $cfg)) { $r.DepartmentGroupIds })
         $staleGroupIds = $allDeptGroupIds | Where-Object { $keep -notcontains $_ }
 
         # Remove-ZtUserFromGroups strips everything editable EXCEPT excluded ids, so we
@@ -117,6 +118,8 @@ function Invoke-ZtLifecycle {
                 Department    = Get-ZtProp $Request 'Department'
                 JobTitle      = Get-ZtProp $Request 'JobTitle'
                 PersonalEmail = Get-ZtProp $Request 'PersonalEmail'
+                EmployeeId    = Get-ZtProp $Request 'EmployeeId'
+                UsageLocation = Get-ZtProp $Request 'UsageLocation'
             }
             return Invoke-ZtOnboarding -Hire $hire -WhatIf:$isWhatIf
         }

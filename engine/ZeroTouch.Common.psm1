@@ -10,6 +10,8 @@
         Connect-ZtGraph    app-only Microsoft Graph connection (idempotent)
         New-ZtPassword     complex temp password generator
         Get-ZtWritableDir  resolves a writable directory (ZT_LOG_DIR / TEMP / script dir)
+        Get-ZtDepartmentRule / -RuleSet  department -> groups, license SKUs, UPN format
+        Get-ZtUserPrincipalName  UPN + mailNickname for a new user
 
     Requires (PowerShell 7+): Microsoft.Graph.* submodules,
     Microsoft.PowerShell.SecretManagement, Microsoft.PowerShell.SecretStore.
@@ -158,6 +160,138 @@ function Get-ZtConfig {
     return $script:ZtConfigCache
 }
 
+#region department rules ------------------------------------------------------
+
+# A real Entra object id. Filters out the all-zeros placeholder and the
+# '<... group object id>' placeholders of config.sample.json.
+$script:ZtGuidPattern = '^(?!0{8}-0{4}-0{4}-0{4}-0{12}$)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
+function Get-ZtConfiguredGroupId {
+    # Keeps only real object ids from a config array, de-duplicated, order kept.
+    param($Value)
+    $seen = [System.Collections.Generic.List[string]]::new()
+    foreach ($v in @($Value)) {
+        if ($v -and "$v" -match $script:ZtGuidPattern -and -not $seen.Contains("$v".ToLower())) {
+            $seen.Add("$v".ToLower())
+        }
+    }
+    return , $seen.ToArray()
+}
+
+function Get-ZtDepartmentRuleSet {
+    <#
+        Returns every configured department rule. The single place that reads
+        department config, shared by Joiner, Mover and the roster plan so that the
+        plan always describes exactly what apply will do.
+
+        Source: the v2 'departments' section. Legacy fallback when it is absent: the
+        v1 'departmentGroupMap' + global 'licenseSkuPartNumber', so a deployed config
+        that predates v2 keeps working.
+
+        Each rule: Department, GroupIds (defaults + department), DepartmentGroupIds,
+        LicenseSkus, UpnFormat.
+    #>
+    param($Config = (Get-ZtConfig))
+
+    $defaults = Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds')
+    $rules    = [System.Collections.Generic.List[object]]::new()
+
+    $departments = Get-ZtProp $Config 'departments'
+    if ($departments) {
+        $entries = if ($departments -is [System.Collections.IDictionary]) {
+            $departments.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Name = $_.Key; Value = $_.Value } }
+        } else { $departments.PSObject.Properties }
+        foreach ($p in $entries) {
+            $deptGroups = Get-ZtConfiguredGroupId (Get-ZtProp $p.Value 'groupIds')
+            $skus       = @(@(Get-ZtProp $p.Value 'licenseSkus') | Where-Object { $_ })
+            $fmt        = Get-ZtProp $p.Value 'upnFormat'
+            $rules.Add([pscustomobject]@{
+                    Department         = [string]$p.Name
+                    GroupIds           = Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups))
+                    DepartmentGroupIds = $deptGroups
+                    LicenseSkus        = [string[]]$skus
+                    UpnFormat          = if ($fmt) { [string]$fmt } else { '{givenName}.{surname}' }
+                })
+        }
+        return , $rules.ToArray()
+    }
+
+    # Legacy v1 shape.
+    $legacySku = Get-ZtProp $Config 'licenseSkuPartNumber'
+    $map       = Get-ZtProp $Config 'departmentGroupMap'
+    if ($map) {
+        $entries = if ($map -is [System.Collections.IDictionary]) {
+            $map.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Name = $_.Key; Value = $_.Value } }
+        } else { $map.PSObject.Properties }
+        foreach ($p in $entries) {
+            $deptGroups = Get-ZtConfiguredGroupId $p.Value
+            $rules.Add([pscustomobject]@{
+                    Department         = [string]$p.Name
+                    GroupIds           = Get-ZtConfiguredGroupId (@($defaults) + @($deptGroups))
+                    DepartmentGroupIds = $deptGroups
+                    LicenseSkus        = [string[]]@(@($legacySku) | Where-Object { $_ })
+                    UpnFormat          = '{givenName}.{surname}'
+                })
+        }
+    }
+    return , $rules.ToArray()
+}
+
+function Get-ZtDepartmentRule {
+    <#
+        The rule for one department (exact, case-sensitive match on the config key,
+        like the roster contract says). Known = $false when the department is not
+        configured: the rule then grants the default groups only (and, on a legacy
+        config, the global license), which is what v1 Joiner/Mover always did.
+    #>
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Department,
+        $Config = (Get-ZtConfig)
+    )
+    foreach ($rule in (Get-ZtDepartmentRuleSet -Config $Config)) {
+        if ($rule.Department -ceq $Department) {
+            $rule | Add-Member -NotePropertyName Known -NotePropertyValue $true -Force
+            return $rule
+        }
+    }
+
+    $legacySku = if (Get-ZtProp $Config 'departments') { $null } else { Get-ZtProp $Config 'licenseSkuPartNumber' }
+    return [pscustomobject]@{
+        Department         = $Department
+        GroupIds           = Get-ZtConfiguredGroupId (Get-ZtProp $Config 'defaultGroupIds')
+        DepartmentGroupIds = [string[]]@()
+        LicenseSkus        = [string[]]@(@($legacySku) | Where-Object { $_ })
+        UpnFormat          = '{givenName}.{surname}'
+        Known              = $false
+    }
+}
+
+function Get-ZtUserPrincipalName {
+    <#
+        Computes the UPN and mailNickname for a new user from a upnFormat
+        ('{givenName}.{surname}' by default). Accents are folded (Zoë -> zoe), then
+        the result is lowercased and stripped to [a-z0-9.].
+    #>
+    param(
+        [Parameter(Mandatory)][string]$GivenName,
+        [Parameter(Mandatory)][string]$Surname,
+        [string]$UpnFormat = '{givenName}.{surname}',
+        [Parameter(Mandatory)][string]$Domain
+    )
+    $raw = $UpnFormat -replace '\{givenName\}', $GivenName -replace '\{surname\}', $Surname
+
+    $decomposed = $raw.Normalize([Text.NormalizationForm]::FormD)
+    $folded = -join ($decomposed.ToCharArray() | Where-Object {
+            [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne [Globalization.UnicodeCategory]::NonSpacingMark
+        })
+    $nick = ($folded.ToLowerInvariant() -replace '[^a-z0-9.]', '').Trim('.')
+    $nick = $nick -replace '\.{2,}', '.'
+
+    return [pscustomobject]@{ MailNickname = $nick; UserPrincipalName = "$nick@$Domain" }
+}
+
+#endregion
+
 function Get-ZtSecret {
     <#
         Resolves a secret from the SecretManagement vault first, then falls back to an
@@ -242,4 +376,5 @@ function New-ZtPassword {
 }
 
 Export-ModuleMember -Function `
-    Write-ZtLog, Get-ZtConfig, Get-ZtSecret, Connect-ZtGraph, New-ZtPassword, Get-ZtWritableDir, Get-ZtProp
+    Write-ZtLog, Get-ZtConfig, Get-ZtSecret, Connect-ZtGraph, New-ZtPassword, Get-ZtWritableDir, Get-ZtProp,
+    Get-ZtDepartmentRuleSet, Get-ZtDepartmentRule, Get-ZtUserPrincipalName
