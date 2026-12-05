@@ -6,7 +6,7 @@
     pass through Bicep parameters, deployment history or CI.
 
     Secret names match what the Function App's Key Vault references expect:
-        Zt-TenantId, Zt-ClientId, Zt-ClientSecret, Zt-SendGridKey (optional)
+        Zt-TenantId, Zt-ClientId, Zt-ClientSecret, Zt-EmailApiKey (optional, Resend)
 
     Prereqs:
       - 'az login' done, and YOUR identity holds 'Key Vault Secrets Officer' on the
@@ -34,7 +34,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $required = 'Zt-TenantId', 'Zt-ClientId', 'Zt-ClientSecret'
-$optional = 'Zt-SendGridKey'
+$optional = 'Zt-EmailApiKey'
 
 function Get-LocalSecretPlain {
     param([string]$Name)
@@ -85,12 +85,12 @@ foreach ($name in $required) {
     Set-KvSecret -Name $name -Value $value
 }
 
-$sg = Get-LocalSecretPlain $optional
-if ($sg) {
-    Set-KvSecret -Name $optional -Value $sg
-    Write-Host "SendGrid key stored. Deploy with enableSendGrid = true so the Function references it." -ForegroundColor Cyan
+$emailKey = Get-LocalSecretPlain $optional
+if ($emailKey) {
+    Set-KvSecret -Name $optional -Value $emailKey
+    Write-Host "Email key stored. Deploy with enableEmail = true so the Function references it." -ForegroundColor Cyan
 } else {
-    Write-Host "No $optional in the local vault. Skipped (keep enableSendGrid = false; email will SIMULATE)." -ForegroundColor Yellow
+    Write-Host "No $optional in the local vault. Skipped (keep enableEmail = false; email will SIMULATE)." -ForegroundColor Yellow
 }
 
 Write-Host ""

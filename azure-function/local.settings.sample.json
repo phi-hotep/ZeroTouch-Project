@@ -9,7 +9,7 @@
     "Zt_TenantId": "<your Entra tenant ID GUID>",
     "Zt_ClientId": "<your app registration client ID GUID>",
     "Zt_ClientSecret": "<your app registration client secret VALUE>",
-    "Zt_SendGridKey": "<your SendGrid API key, or leave blank to SIMULATE email locally>"
+    "Zt_EmailApiKey": "<your Resend API key (sending access), or leave blank to SIMULATE email locally>"
   },
   "Host": {
     "CORS": "*",
