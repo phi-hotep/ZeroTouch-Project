@@ -7,3 +7,6 @@ __queuestorage__
 __azurite_db*__.json
 test
 *.md
+# Engine config reaches Azure only via the ZT_CONFIG_JSON App Setting (Bicep).
+# The copy in shared/ is for local 'func start' only and must never ship.
+shared/config.json

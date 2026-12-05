@@ -1,16 +1,37 @@
 <#
     Copy-Engine.ps1
     ---------------
-    Copies the PowerShell engine modules + your filled-in config.json into
-    azure-function/shared/ so the Function App can load them. Run this before
-    'func start' (local) or 'func azure functionapp publish' (deploy), and any
-    time you change an engine module.
+    Prepares azure-function/ for 'func start' (local) or 'func azure functionapp
+    publish' (deploy):
+      1. copies the engine modules + your filled-in config.json into shared/
+         (.funcignore keeps shared/config.json out of the deploy package; Azure gets
+         its config from the ZT_CONFIG_JSON App Setting instead)
+      2. bundles the pinned Microsoft Graph submodules into Modules/. Flex Consumption
+         has no managed dependencies, so the modules must ship inside the package.
+         Skipped when the pinned version is already there; -Force re-downloads.
+
+    Run it before every 'func start' / publish, and any time an engine module changes.
 
     Usage (from the repo root or scripts/):
         ./scripts/Copy-Engine.ps1
+        ./scripts/Copy-Engine.ps1 -SkipModules     # engine only (fast)
 #>
 [CmdletBinding()]
-param()
+param(
+    [switch]$SkipModules,
+    [switch]$Force
+)
+
+# Pinned: every deploy ships exactly these. Bump deliberately; all five move together
+# because the Graph submodules require the matching Microsoft.Graph.Authentication.
+$GraphVersion = '2.41.2'
+$GraphModules = @(
+    'Microsoft.Graph.Authentication'
+    'Microsoft.Graph.Users'
+    'Microsoft.Graph.Users.Actions'
+    'Microsoft.Graph.Groups'
+    'Microsoft.Graph.Identity.DirectoryManagement'
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -39,5 +60,30 @@ if (Test-Path $configSrc) {
     Write-Host "WARNING: engine/config.json not found. Copy config.sample.json to config.json and fill it in first." -ForegroundColor Yellow
 }
 
+if (-not $SkipModules) {
+    $modulesDir = Join-Path $repoRoot 'azure-function/Modules'
+    if (-not (Test-Path $modulesDir)) { New-Item -ItemType Directory -Path $modulesDir -Force | Out-Null }
+
+    foreach ($name in $GraphModules) {
+        $target = Join-Path (Join-Path $modulesDir $name) $GraphVersion
+        if ((Test-Path $target) -and -not $Force) {
+            Write-Host "Module $name $GraphVersion already bundled" -ForegroundColor Gray
+            continue
+        }
+        Write-Host "Bundling $name $GraphVersion ..." -ForegroundColor Green
+        # Save-Module also pulls the matching Microsoft.Graph.Authentication dependency.
+        Save-Module -Name $name -RequiredVersion $GraphVersion -Path $modulesDir -Repository PSGallery -Force
+    }
+
+    # Drop any other bundled versions so the package ships exactly one per module.
+    Get-ChildItem $modulesDir -Directory | ForEach-Object {
+        Get-ChildItem $_.FullName -Directory | Where-Object Name -NE $GraphVersion |
+            ForEach-Object {
+                Write-Host "Removing stale bundled $($_.Parent.Name) $($_.Name)" -ForegroundColor Yellow
+                Remove-Item $_.FullName -Recurse -Force
+            }
+    }
+}
+
 Write-Host ""
-Write-Host "shared/ is ready. Next: 'cd azure-function; func start' (local) or run scripts/Deploy-Azure.ps1." -ForegroundColor Cyan
+Write-Host "azure-function/ is ready. Next: 'cd azure-function; func start' (local) or 'func azure functionapp publish <app>' (see docs/DEPLOYMENT.md)." -ForegroundColor Cyan
