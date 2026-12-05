@@ -16,8 +16,10 @@
     users, group members, groups, subscribed SKUs and the organization. The Pester
     suite (engine/tests) proves it by failing on any write cmdlet.
 
-    Dependency direction: depends on ZeroTouch.Common only. Apply (Day 4) routes
-    each plan row through Invoke-ZtLifecycle, the single front door for writes.
+    Dependency direction: depends on ZeroTouch.Common only, and stays read-only
+    (plus the one-time adoption). Apply lives in ZeroTouchLifecycle
+    (Invoke-ZtProvisioningPlan), which routes each plan row through
+    Invoke-ZtLifecycle, the single front door for writes.
 
     Graph application permissions (read side): User.Read.All, GroupMember.Read.All,
     Organization.Read.All (all covered by the engine's existing *.ReadWrite.All).
@@ -455,7 +457,7 @@ function Get-ZtProvisioningPlan {
             $issues = [System.Collections.Generic.List[object]]::new()
             $isSynced = (Get-ZtProp $user 'OnPremisesSyncEnabled') -eq $true
             if ($isSynced) {
-                $issues.Add((New-ZtIssue warning syncedLeaver 'Synced account: disable it in AD. Apply does the cloud-side steps only (revoke sessions, reclaim licenses, strip cloud groups).'))
+                $issues.Add((New-ZtIssue warning syncedLeaver 'Synced account: disable it in AD. Apply skips it (no cloud-side offboarding for synced users in v2).'))
             }
 
             # Mirror Invoke-ZtOffboarding: every editable group, every license.
