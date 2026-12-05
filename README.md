@@ -167,7 +167,7 @@ Step by step, with the why: `docs/DEPLOYMENT.md` Phase 4.
 cd flutter-intake
 flutter pub get
 flutter run -d chrome `
-  --dart-define=FUNCTION_URL=https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
+  --dart-define=FUNCTION_URL=https://<functionAppName>.azurewebsites.net/api/LifecycleHttp `
   --dart-define=FUNCTION_KEY=<function-key>
 ```
 
