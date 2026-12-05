@@ -1,0 +1,95 @@
+name: Web (Cloudflare Pages)
+
+# Merge to master: build the Flutter web app with FUNCTION_URL/FUNCTION_KEY baked in,
+# deploy to Cloudflare Pages, purge the custom domain's cache, then prove the domain
+# serves exactly the bytes just built. Replaces the manual redeploy checklist.
+# Setup: docs/DEPLOYMENT.md, Phase 8.
+#
+# After changing the FUNCTION_URL / FUNCTION_KEY secrets, run this workflow by hand
+# (Actions > Web > Run workflow): the values are compiled into main.dart.js.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'flutter-intake/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build + deploy web
+    runs-on: ubuntu-latest
+    environment: production        # branch rule: only master can deploy
+    env:
+      WEB_HOSTNAME: ${{ vars.WEB_HOSTNAME }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # Pinned to the local dev version: an unpinned 'stable' broke CI when 3.50 shipped
+          # (material.dart deprecated in favour of package:material_ui). Bump deliberately.
+          flutter-version: 3.41.6
+
+      - name: Build web (dart-define values from secrets)
+        working-directory: flutter-intake
+        env:
+          FUNCTION_URL: ${{ secrets.FUNCTION_URL }}
+          FUNCTION_KEY: ${{ secrets.FUNCTION_KEY }}
+        run: |
+          flutter pub get
+          flutter build web --release \
+            --dart-define=FUNCTION_URL="$FUNCTION_URL" \
+            --dart-define=FUNCTION_KEY="$FUNCTION_KEY"
+
+      - name: Verify the Function URL is baked in (guard against a dropped flag)
+        env:
+          FUNCTION_URL: ${{ secrets.FUNCTION_URL }}
+        run: |
+          test -n "$FUNCTION_URL" || { echo "::error::Secret FUNCTION_URL is not set"; exit 1; }
+          grep -qF "$FUNCTION_URL" flutter-intake/build/web/main.dart.js
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy flutter-intake/build/web --project-name=zerotouch --branch=master
+
+      - name: Purge cache + verify the custom domain serves this build
+        env:
+          CF_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CF_PURGE_TOKEN: ${{ secrets.CLOUDFLARE_PURGE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$WEB_HOSTNAME" || { echo "::error::Variable WEB_HOSTNAME is not set"; exit 1; }
+          want=$(sha256sum flutter-intake/build/web/main.dart.js | cut -d' ' -f1)
+
+          purge() {
+            # Purge only this hostname, not the whole zone (other sites may share it).
+            resp=$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+              -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
+              --data "{\"hosts\":[\"$WEB_HOSTNAME\"]}")
+            echo "$resp" | jq -e '.success == true' > /dev/null || { echo "::error::Cache purge failed: $(echo "$resp" | jq -c '.errors')"; exit 1; }
+            echo "Purged cache for $WEB_HOSTNAME"
+          }
+
+          # Pages can take a moment to promote the new deployment, so purge and check
+          # a few times before failing.
+          for i in 1 2 3 4 5 6 7 8; do
+            purge
+            sleep 15
+            got=$(curl -sS "https://$WEB_HOSTNAME/main.dart.js?nocache=$(date +%s)" -H 'Cache-Control: no-cache' | sha256sum | cut -d' ' -f1)
+            plain=$(curl -sS "https://$WEB_HOSTNAME/main.dart.js" | sha256sum | cut -d' ' -f1)
+            echo "Attempt $i: origin match=$([ "$got" = "$want" ] && echo yes || echo no), cached URL match=$([ "$plain" = "$want" ] && echo yes || echo no)"
+            if [ "$got" = "$want" ] && [ "$plain" = "$want" ]; then
+              echo "https://$WEB_HOSTNAME serves the new build (main.dart.js sha256 $want)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::https://$WEB_HOSTNAME still serves an old main.dart.js after purging."
+          exit 1

@@ -1,0 +1,100 @@
+name: Infra (Bicep)
+
+# PR: lint + what-if (read-only). Merge to master: lint + deploy.
+# Azure login is OIDC (azure/login); no Azure credential is stored in GitHub.
+# Setup: docs/DEPLOYMENT.md, Phase 8.
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'infra/**'
+      - 'scripts/Show-ZtWhatIf.ps1'
+      - '.github/workflows/infra.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for azure/login
+
+env:
+  RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  # Read by infra/main.ci.bicepparam (readEnvironmentVariable).
+  ZT_CONFIG_JSON: ${{ secrets.ZT_CONFIG_JSON }}
+  ZT_CORS_ORIGINS: ${{ vars.ZT_CORS_ORIGINS }}
+  ZT_DEPLOYER_OBJECT_ID: ${{ vars.ZT_DEPLOYER_OBJECT_ID }}
+  ZT_BUDGET_START_DATE: ${{ vars.ZT_BUDGET_START_DATE }}
+
+jobs:
+  lint:
+    name: Bicep lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build + lint
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep lint --file infra/main.bicep
+
+  what-if:
+    name: Bicep what-if
+    needs: lint
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - &mask
+        name: Mask the engine config in logs
+        shell: pwsh
+        # GitHub masks a secret only as the exact stored text. ARM re-serializes the JSON
+        # compactly, so mask that form too. Show-ZtWhatIf never prints values anyway;
+        # this is the second line of defence.
+        run: |
+          if (-not $env:ZT_CONFIG_JSON) { throw 'Secret ZT_CONFIG_JSON is not set.' }
+          $compact = $env:ZT_CONFIG_JSON | ConvertFrom-Json -Depth 50 | ConvertTo-Json -Compress -Depth 50
+          Write-Output "::add-mask::$compact"
+      - &login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if (values hidden, see job summary)
+        shell: pwsh
+        run: |
+          az deployment group what-if -g $env:RESOURCE_GROUP `
+            -f infra/main.bicep -p infra/main.ci.bicepparam `
+            --no-pretty-print -o json > "$env:RUNNER_TEMP/whatif.json"
+          if ($LASTEXITCODE) { throw "what-if failed ($LASTEXITCODE)" }
+          ./scripts/Show-ZtWhatIf.ps1 -Path "$env:RUNNER_TEMP/whatif.json" -SummaryPath $env:GITHUB_STEP_SUMMARY
+
+  deploy:
+    name: Bicep deploy
+    needs: lint
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production        # OIDC subject + branch rule: only master can deploy
+    concurrency:
+      group: azure-deploy          # shared with api.yml: never two deploys at once
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - *mask
+      - *login
+      - name: Deploy
+        shell: pwsh
+        run: |
+          # -o none: the deployment result echoes parameters, ztConfigJson included.
+          az deployment group create -g $env:RESOURCE_GROUP -n zt-infra `
+            -f infra/main.bicep -p infra/main.ci.bicepparam -o none
+          if ($LASTEXITCODE) { throw "deployment failed ($LASTEXITCODE)" }
+          $out = az deployment group show -g $env:RESOURCE_GROUP -n zt-infra `
+            --query properties.outputs -o json | ConvertFrom-Json
+          "Deployed: function app ``$($out.functionAppName.value)``, key vault ``$($out.keyVaultName.value)``" |
+            Add-Content $env:GITHUB_STEP_SUMMARY
