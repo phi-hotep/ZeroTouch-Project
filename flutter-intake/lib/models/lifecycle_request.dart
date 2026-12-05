@@ -26,9 +26,13 @@ extension LifecycleActionX on LifecycleAction {
       };
 }
 
+/// Entra ID caps `employeeId` at 16 characters.
+const int employeeIdMaxLength = 16;
+
 class LifecycleRequest {
   const LifecycleRequest({
     required this.action,
+    this.employeeId,
     this.firstName,
     this.lastName,
     this.department,
@@ -43,6 +47,10 @@ class LifecycleRequest {
   final LifecycleAction action;
 
   // Joiner fields
+  // HR employee id: the roster-sync match key. Required for a Joiner (the
+  // Function rejects a Joiner without it), so every account created here is
+  // managed by roster sync.
+  final String? employeeId;
   final String? firstName;
   final String? lastName;
   final String? department;
@@ -61,6 +69,7 @@ class LifecycleRequest {
 
   Map<String, dynamic> toJson() => {
         'action': action.wire,
+        if (employeeId != null) 'employeeId': employeeId,
         if (firstName != null) 'firstName': firstName,
         if (lastName != null) 'lastName': lastName,
         if (department != null) 'department': department,

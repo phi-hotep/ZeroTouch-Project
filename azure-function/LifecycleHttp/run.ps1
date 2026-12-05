@@ -66,12 +66,19 @@ try {
     # Server-side required-field validation (defence in depth, in addition to Flutter).
     $missing = @()
     switch ($action) {
-        'Joiner' { foreach ($f in 'firstName', 'lastName', 'department', 'personalEmail') { if (-not (Get-BodyProp $body $f)) { $missing += $f } } }
+        'Joiner' { foreach ($f in 'employeeId', 'firstName', 'lastName', 'department', 'personalEmail') { if (-not "$(Get-BodyProp $body $f)".Trim()) { $missing += $f } } }
         'Mover'  { foreach ($f in 'identity', 'newDepartment') { if (-not (Get-BodyProp $body $f)) { $missing += $f } } }
         'Leaver' { foreach ($f in 'identity') { if (-not (Get-BodyProp $body $f)) { $missing += $f } } }
     }
     if ($missing.Count) {
         Write-JsonResponse ([HttpStatusCode]::BadRequest) @{ ok = $false; error = "Missing fields: $($missing -join ', ')." }
+        return
+    }
+
+    # employeeId is the roster-sync match key; Entra caps it at 16 characters.
+    $employeeId = "$(Get-BodyProp $body 'employeeId')".Trim()
+    if ($employeeId.Length -gt 16) {
+        Write-JsonResponse ([HttpStatusCode]::BadRequest) @{ ok = $false; error = 'employeeId must be at most 16 characters.' }
         return
     }
 
@@ -93,6 +100,7 @@ try {
 
     $request = [pscustomobject]@{
         Action           = $action
+        EmployeeId       = if ($employeeId) { $employeeId } else { $null }
         FirstName        = Get-BodyProp $body 'firstName'
         LastName         = Get-BodyProp $body 'lastName'
         Department       = Get-BodyProp $body 'department'

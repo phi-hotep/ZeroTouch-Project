@@ -6,6 +6,7 @@ void main() {
     test('Joiner sends camelCase fields the Function expects', () {
       const req = LifecycleRequest(
         action: LifecycleAction.joiner,
+        employeeId: 'E1001',
         firstName: 'Ada',
         lastName: 'Byron',
         department: 'Engineering',
@@ -15,6 +16,7 @@ void main() {
       final json = req.toJson();
 
       expect(json['action'], 'Joiner');
+      expect(json['employeeId'], 'E1001');
       expect(json['firstName'], 'Ada');
       expect(json['lastName'], 'Byron');
       expect(json['department'], 'Engineering');
@@ -38,6 +40,7 @@ void main() {
       expect(json['identity'], 'ada.byron@tenant.onmicrosoft.com');
       expect(json['newDepartment'], 'Sales');
       expect(json.containsKey('firstName'), isFalse);
+      expect(json.containsKey('employeeId'), isFalse);
     });
 
     test('Leaver with a future date formats lastDay as yyyy-MM-dd', () {

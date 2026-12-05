@@ -72,6 +72,7 @@ $stamp = Get-Date -Format 'HHmmss'
 
 Invoke-Case 'Joiner' -ExpectedStatus 200 -Body @{
     action        = 'Joiner'
+    employeeId    = "ZT-TEST-$stamp"
     firstName     = 'Ada'
     lastName      = "Test$stamp"
     department    = 'Engineering'
@@ -98,6 +99,14 @@ Invoke-Case 'Leaver (future, should return scheduled:true, no change)' -Expected
 
 Invoke-Case 'Invalid action (should return 400)' -ExpectedStatus 400 -Body @{
     action = 'Bogus'
+}
+
+Invoke-Case 'Joiner without employeeId (should return 400, nothing created)' -ExpectedStatus 400 -Body @{
+    action        = 'Joiner'
+    firstName     = 'Ada'
+    lastName      = "NoId$stamp"
+    department    = 'Engineering'
+    personalEmail = 'ada@example.com'
 }
 
 if ($script:failures) {

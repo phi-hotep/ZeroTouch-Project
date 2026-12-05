@@ -45,6 +45,7 @@
       "columnMap": {
         "timestamp":     "Timestamp",
         "action":        "Action",
+        "employeeId":    "Employee ID",
         "firstName":     "First name",
         "lastName":      "Last name",
         "department":    "Department",

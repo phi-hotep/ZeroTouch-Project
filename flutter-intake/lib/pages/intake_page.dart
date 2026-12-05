@@ -21,6 +21,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
   LifecycleAction _action = LifecycleAction.joiner;
 
   // Joiner
+  final _employeeId = TextEditingController();
   final _firstName = TextEditingController();
   final _lastName = TextEditingController();
   final _jobTitle = TextEditingController();
@@ -37,6 +38,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
 
   @override
   void dispose() {
+    _employeeId.dispose();
     _firstName.dispose();
     _lastName.dispose();
     _jobTitle.dispose();
@@ -55,6 +57,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
     return switch (_action) {
       LifecycleAction.joiner => LifecycleRequest(
           action: _action,
+          employeeId: _employeeId.text.trim(),
           firstName: _firstName.text.trim(),
           lastName: _lastName.text.trim(),
           department: _department,
@@ -173,6 +176,12 @@ class _IntakePageState extends ConsumerState<IntakePage> {
   List<Widget> _fieldsForAction() {
     return switch (_action) {
       LifecycleAction.joiner => [
+          _text(
+            _employeeId,
+            'Employee ID',
+            required: true,
+            maxLength: employeeIdMaxLength,
+          ),
           _text(_firstName, 'First name', required: true),
           _text(_lastName, 'Last name', required: true),
           _departmentDropdown(
@@ -221,6 +230,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
     String label, {
     bool required = false,
     bool email = false,
+    int? maxLength,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -231,6 +241,9 @@ class _IntakePageState extends ConsumerState<IntakePage> {
         validator: (value) {
           final v = value?.trim() ?? '';
           if (required && v.isEmpty) return 'This field is required';
+          if (maxLength != null && v.length > maxLength) {
+            return 'At most $maxLength characters';
+          }
           if (email && v.isNotEmpty && !v.contains('@')) {
             return 'Invalid email';
           }

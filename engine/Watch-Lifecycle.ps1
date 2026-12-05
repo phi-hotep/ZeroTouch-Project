@@ -79,8 +79,12 @@ do {
             }
         }
 
+        # employeeId is an optional column here (the form may not collect it); without
+        # it the Joiner is created untagged and roster sync won't manage the account.
+        $employeeIdColumn = Get-ZtProp $map 'employeeId'
         $request = [pscustomobject]@{
             Action        = $action
+            EmployeeId    = if ($employeeIdColumn) { Get-ZtProp $row $employeeIdColumn } else { $null }
             FirstName     = $row.($map.firstName)
             LastName      = $row.($map.lastName)
             Department    = $row.($map.department)
