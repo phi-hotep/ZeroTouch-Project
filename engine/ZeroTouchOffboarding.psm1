@@ -261,22 +261,16 @@ function Remove-ZtUserFromGroups {
 #region stage 4: report ------------------------------------------------------
 
 function Send-ZtOffboardingReport {
-    <# Emails IT (and optionally the manager) a summary of what was done. Simulated if no key. #>
+    <# Emails IT a summary of what was done, through Send-ZtEmail (Resend). Simulated if no key. #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$ToEmail,
         [Parameter(Mandatory)][string]$FromEmail,
+        [string]$ReplyTo,
         [Parameter(Mandatory)][string]$DepartedUpn,
         [Parameter(Mandatory)][object[]]$Results,
         [string]$TombstonePath
     )
-
-    $apiKey = $null
-    try { $apiKey = Get-ZtSecret -Name 'Zt-SendGridKey' } catch { $apiKey = $null }
-    if ([string]::IsNullOrWhiteSpace($apiKey)) {
-        Write-ZtLog "No SendGrid key configured. SIMULATING offboarding report to $ToEmail." -Level WARN
-        return [pscustomobject]@{ Action = 'Report'; Changed = $false; Simulated = $true; Reason = 'No SendGrid key' }
-    }
 
     $lines = $Results | ForEach-Object {
         $extra =
@@ -299,23 +293,10 @@ Reminder: the account is DISABLED and retained, not deleted. Schedule deletion a
 the retention period if no data recovery or legal hold is required.
 "@
 
-    $payload = @{
-        personalizations = @(@{ to = @(@{ email = $ToEmail }) })
-        from             = @{ email = $FromEmail; name = 'IT Offboarding' }
-        subject          = "Offboarding completed — $DepartedUpn"
-        content          = @(@{ type = 'text/plain'; value = $body })
-    } | ConvertTo-Json -Depth 10
-
-    $headers = @{ Authorization = "Bearer $apiKey"; 'Content-Type' = 'application/json' }
-    try {
-        Invoke-RestMethod -Method Post -Uri 'https://api.sendgrid.com/v3/mail/send' -Headers $headers -Body $payload -ErrorAction Stop | Out-Null
-        Write-ZtLog "Offboarding report sent to $ToEmail." -Level INFO
-        return [pscustomobject]@{ Action = 'Report'; Changed = $true }
-    }
-    catch {
-        Write-ZtLog "Report send failed: $($_.Exception.Message)" -Level ERROR
-        return [pscustomobject]@{ Action = 'Report'; Changed = $false; Reason = $_.Exception.Message }
-    }
+    # Only called outside -WhatIf (the orchestrator skips the report on a dry run).
+    $sent = Send-ZtEmail -To $ToEmail -From $FromEmail -FromName 'IT Offboarding' -ReplyTo $ReplyTo `
+                -Subject "Offboarding completed: $DepartedUpn" -Text $body -WhatIf:$false -Confirm:$false
+    return [pscustomobject]@{ Action = 'Report'; Changed = $sent.Sent; Simulated = $sent.Simulated; Reason = $sent.Reason }
 }
 
 #endregion
@@ -392,7 +373,7 @@ function Invoke-ZtOffboarding {
     # 4. report
     if ($ob.reportTo -and -not $isWhatIf) {
         Send-ZtOffboardingReport -ToEmail $ob.reportTo -FromEmail $cfg.senderEmail `
-            -DepartedUpn $user.UserPrincipalName -Results $results -TombstonePath $tombstone | Out-Null
+            -ReplyTo (Get-ZtProp $cfg 'replyToEmail') -DepartedUpn $user.UserPrincipalName -Results $results -TombstonePath $tombstone | Out-Null
     }
 
     Write-ZtLog "=== Completed offboarding for $($user.UserPrincipalName) (retained, not deleted) ===" -Level INFO

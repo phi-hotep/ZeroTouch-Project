@@ -7,7 +7,7 @@
         New-ZtUser            -> create the Entra ID (Azure AD) account
         Set-ZtUserLicense     -> assign an M365 license SKU (graceful if none exist)
         Add-ZtUserToGroups    -> add to security groups
-        Send-ZtWelcomeEmail   -> SendGrid welcome email
+        Send-ZtWelcomeEmail   -> welcome email (Resend, through Send-ZtEmail)
         Invoke-ZtOnboarding   -> orchestrate all four for one new hire
 
     Shared helpers (logging, config, secrets, Graph connect, password) come from
@@ -203,13 +203,14 @@ function Add-ZtUserToGroups {
 
 function Send-ZtWelcomeEmail {
     <#
-        Sends the welcome email via SendGrid v3 (https://api.sendgrid.com/v3/mail/send).
-        FromEmail MUST be a verified sender in SendGrid or the call is rejected.
+        Builds the welcome email and sends it through Send-ZtEmail (Resend).
+        FromEmail must be on the domain verified in Resend or the call is rejected.
+        ReplyTo is a real inbox: the email invites replies, and the sending
+        subdomain receives no mail.
 
-        If no SendGrid key is configured (Zt-SendGridKey missing/blank), the stage is
-        SIMULATED rather than erroring — so local testing and free-tier demos work
-        without an email provider. Provider-swappable: only the URL, Bearer header,
-        and JSON shape are SendGrid-specific.
+        If no email key is configured (Zt-EmailApiKey missing/blank), the stage is
+        SIMULATED rather than erroring, so local testing and free-tier demos work
+        without an email provider.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -217,16 +218,10 @@ function Send-ZtWelcomeEmail {
         [Parameter(Mandatory)][string]$ToName,
         [Parameter(Mandatory)][string]$FromEmail,
         [string]$FromName = 'IT Onboarding',
+        [string]$ReplyTo,
         [Parameter(Mandatory)][string]$UserPrincipalName,
         [string]$TempPassword
     )
-
-    $apiKey = $null
-    try { $apiKey = Get-ZtSecret -Name 'Zt-SendGridKey' } catch { $apiKey = $null }
-    if ([string]::IsNullOrWhiteSpace($apiKey)) {
-        Write-ZtLog "No SendGrid key configured. SIMULATING welcome email to $ToEmail." -Level WARN
-        return [pscustomobject]@{ Sent = $false; Simulated = $true; Reason = 'No SendGrid key' }
-    }
 
     $pwLine = if ($TempPassword) {
         "Temporary password: $TempPassword (you'll pick your own on first sign-in)."
@@ -343,30 +338,14 @@ $passwordRowHtml
 </html>
 "@
 
-    $payload = @{
-        personalizations = @(@{ to = @(@{ email = $ToEmail; name = $ToName }) })
-        from             = @{ email = $FromEmail; name = $FromName }
-        subject          = "You're in — welcome aboard!"
-        content          = @(
-            @{ type = 'text/plain'; value = $bodyText }
-            @{ type = 'text/html'; value = $bodyHtml }
-        )
-    } | ConvertTo-Json -Depth 10
-
+    # The gate lives here; past it, Send-ZtEmail runs for real (-WhatIf does not
+    # cascade across functions, and -Confirm:$false avoids a second prompt).
     if (-not $PSCmdlet.ShouldProcess($ToEmail, 'Send welcome email')) {
-        return [pscustomobject]@{ Sent = $false; Simulated = $false; Reason = 'WhatIf' }
+        return [pscustomobject]@{ Sent = $false; Simulated = $false; Id = $null; Reason = 'WhatIf' }
     }
-
-    $headers = @{ Authorization = "Bearer $apiKey"; 'Content-Type' = 'application/json' }
-    try {
-        Invoke-RestMethod -Method Post -Uri 'https://api.sendgrid.com/v3/mail/send' -Headers $headers -Body $payload -ErrorAction Stop | Out-Null
-        Write-ZtLog "Welcome email queued to $ToEmail." -Level INFO
-        return [pscustomobject]@{ Sent = $true; Simulated = $false; Reason = 'Queued (HTTP 202)' }
-    }
-    catch {
-        Write-ZtLog "SendGrid send failed: $($_.Exception.Message)" -Level ERROR
-        return [pscustomobject]@{ Sent = $false; Simulated = $false; Reason = $_.Exception.Message }
-    }
+    return Send-ZtEmail -To $ToEmail -From $FromEmail -FromName $FromName -ReplyTo $ReplyTo `
+                -Subject "You're in, welcome aboard!" -Text $bodyText -Html $bodyHtml `
+                -WhatIf:$false -Confirm:$false
 }
 
 #endregion
@@ -448,8 +427,8 @@ function Invoke-ZtOnboarding {
 
     # 4. welcome email
     $email = Send-ZtWelcomeEmail -ToEmail $personalEmail -ToName $firstName `
-                        -FromEmail $cfg.senderEmail -UserPrincipalName $upn `
-                        -TempPassword $u.TempPassword
+                        -FromEmail $cfg.senderEmail -ReplyTo (Get-ZtProp $cfg 'replyToEmail') `
+                        -UserPrincipalName $upn -TempPassword $u.TempPassword
 
     Write-ZtLog "=== Completed onboarding for $upn ===" -Level INFO
     return [pscustomobject]@{
