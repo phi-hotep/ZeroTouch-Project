@@ -1,6 +1,7 @@
 <#
     Department rules and UPN computation (ZeroTouch.Common): the single source the
-    Joiner, the Mover and the roster plan share.
+    Joiner, the Mover and the roster plan share. Also Send-ZtEmail, the one place
+    that calls the email provider (Resend).
 #>
 
 BeforeAll {
@@ -64,5 +65,78 @@ Describe 'Get-ZtUserPrincipalName' {
     It 'honors a custom upnFormat' {
         (Get-ZtUserPrincipalName -GivenName 'Ada' -Surname 'Byron' -UpnFormat '{surname}.{givenName}' -Domain 'contoso.test').MailNickname |
             Should -Be 'byron.ada'
+    }
+}
+
+Describe 'Send-ZtEmail' {
+
+    BeforeEach {
+        Mock -ModuleName ZeroTouch.Common Write-ZtLog { }
+        Mock -ModuleName ZeroTouch.Common Get-ZtSecret { 'test-key' } -ParameterFilter { $Name -eq 'Zt-EmailApiKey' }
+        Mock -ModuleName ZeroTouch.Common Invoke-RestMethod { [pscustomobject]@{ id = 'email-123' } }
+        $script:Mail = @{ To = 'ada@example.com'; From = 'onboarding@zt.example'; Subject = 'Hello'; Text = 'Plain body' }
+    }
+
+    It 'sends one POST to Resend with the key, sender, recipients and both bodies' {
+        $r = Send-ZtEmail @Mail -FromName 'IT Onboarding' -Html '<p>Hi</p>' -ReplyTo 'help@example.com' -Confirm:$false
+        $r.Sent | Should -BeTrue
+        $r.Simulated | Should -BeFalse
+        $r.Id | Should -Be 'email-123'
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            $j = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+            $Method -eq 'Post' -and $Uri -eq 'https://api.resend.com/emails' -and
+            $Headers.Authorization -eq 'Bearer test-key' -and $ContentType -like 'application/json*' -and
+            $j.from -eq 'IT Onboarding <onboarding@zt.example>' -and
+            @($j.to).Count -eq 1 -and $j.to[0] -eq 'ada@example.com' -and
+            $j.subject -eq 'Hello' -and $j.text -eq 'Plain body' -and $j.html -eq '<p>Hi</p>' -and
+            $j.reply_to -eq 'help@example.com'
+        }
+    }
+
+    It 'sends "to" as a JSON array even for one recipient, and omits html and reply_to when not given' {
+        Send-ZtEmail @Mail -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            $raw = [Text.Encoding]::UTF8.GetString($Body)
+            $j = $raw | ConvertFrom-Json
+            $raw -match '"to":\s*\[' -and $j.from -eq 'onboarding@zt.example' -and
+            -not $j.PSObject.Properties['html'] -and -not $j.PSObject.Properties['reply_to']
+        }
+    }
+
+    It 'encodes the body as UTF-8 so accented names survive' {
+        $name = "Zo$([char]0xEB) N$([char]0xFA)$([char]0xF1)ez"
+        Send-ZtEmail @Mail -Text "Hi $name" -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            ([Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json).text -eq "Hi $name"
+        }
+    }
+
+    It 'simulates with zero HTTP calls when no key is configured' {
+        Mock -ModuleName ZeroTouch.Common Get-ZtSecret { throw 'not found' } -ParameterFilter { $Name -eq 'Zt-EmailApiKey' }
+        $r = Send-ZtEmail @Mail -Confirm:$false
+        $r.Simulated | Should -BeTrue
+        $r.Sent | Should -BeFalse
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'simulates when the key is blank' {
+        Mock -ModuleName ZeroTouch.Common Get-ZtSecret { '  ' } -ParameterFilter { $Name -eq 'Zt-EmailApiKey' }
+        (Send-ZtEmail @Mail -Confirm:$false).Simulated | Should -BeTrue
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'makes no HTTP call under -WhatIf' {
+        $r = Send-ZtEmail @Mail -WhatIf
+        $r.Sent | Should -BeFalse
+        $r.Reason | Should -Be 'WhatIf'
+        Should -Invoke -ModuleName ZeroTouch.Common Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'returns a failure instead of throwing when Resend rejects the call' {
+        Mock -ModuleName ZeroTouch.Common Invoke-RestMethod { throw '403 domain not verified' }
+        $r = Send-ZtEmail @Mail -Confirm:$false
+        $r.Sent | Should -BeFalse
+        $r.Simulated | Should -BeFalse
+        $r.Reason | Should -BeLike '*domain not verified*'
     }
 }

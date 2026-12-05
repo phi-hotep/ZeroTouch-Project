@@ -37,6 +37,14 @@ foreach ($name in $script:GraphWriteCommands) {
     Set-Item -Path "function:global:$name" -Value ([scriptblock]::Create($body))
 }
 
+# ---- outbound HTTP: email (Resend) goes through Invoke-RestMethod ----------------
+# Throws unless a test mocks it, so no test can ever send a real email.
+function global:Invoke-RestMethod {
+    [CmdletBinding()]
+    param($Method, $Uri, $Headers, $ContentType, $Body, [Parameter(ValueFromRemainingArguments)]$Rest)
+    throw "HTTP call reached: Invoke-RestMethod $Method $Uri"
+}
+
 # ---- builders ---------------------------------------------------------------------
 $script:G = @{
     All   = 'aaaaaaaa-0000-0000-0000-000000000001'
