@@ -1,22 +1,42 @@
 {
-  "_comment": "Copy to config.json (gitignored) and fill in. Group IDs are Entra object IDs (GUIDs) from each group's Overview page. The values below are pre-filled from the Phase 1 setup — verify them against your tenant before use.",
+  "_comment": "Copy to config.json (gitignored) and fill in every <placeholder>. Group IDs are Entra object IDs (GUIDs) from each group's Overview page. In Azure this same JSON is delivered as the ZT_CONFIG_JSON App Setting through the ztConfigJson Bicep parameter (see infra/).",
 
-  "upnDomain": "phihotepoutlook.onmicrosoft.com",
+  "upnDomain": "<yourtenant>.onmicrosoft.com",
   "usageLocation": "CA",
   "senderEmail": "onboarding@yourverifieddomain.com",
 
   "licenseSkuPartNumber": "POWERAPPS_DEV",
-  "_licenseNote": "Use a SkuPartNumber that exists in YOUR tenant (Get-MgSubscribedSku). POWERAPPS_DEV = the free Developer Plan you activated. If it hasn't propagated yet or isn't found, the engine SIMULATES this stage (no error).",
+  "_licenseNote": "Use a SkuPartNumber that exists in YOUR tenant (Get-MgSubscribedSku). POWERAPPS_DEV = the free Developer Plan. If it isn't found, the engine SIMULATES this stage (no error).",
 
   "defaultGroupIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
-  "_defaultGroupNote": "Replace the placeholder GUID with a real 'all staff' group object id, or leave it — the engine skips the all-zeros placeholder automatically.",
+  "_defaultGroupNote": "Replace the placeholder GUID with a real 'all staff' group object id, or leave it. The engine skips the all-zeros placeholder automatically.",
 
   "departmentGroupMap": {
-    "Engineering": ["75d52952-4823-4cbd-beb0-bc3390139003"],
-    "Sales":       ["3d813e83-23a9-4b52-981e-f764f949721d"],
-    "Finance":     ["874391f3-d589-4416-a353-64ebb8e9a838"]
+    "Engineering": ["<Engineering group object id>"],
+    "Sales":       ["<Sales group object id>"],
+    "Finance":     ["<Finance group object id>"]
+  },
+  "_departmentGroupMapNote": "Read by the current Joiner/Mover code. Superseded by 'departments' below; it is removed once the engine reads 'departments' (v2 Day 3). Until then, keep the group ids in both places identical.",
+
+  "_departmentsNote": "v2 department rules: what each department gets. Keys must match the 'department' column of the roster CSV exactly. upnFormat tokens: {givenName}, {surname}. Values are lowercased and stripped to [a-z0-9.], then suffixed with @upnDomain.",
+  "departments": {
+    "Engineering": {
+      "groupIds":    ["<Engineering group object id>"],
+      "licenseSkus": ["POWERAPPS_DEV"],
+      "upnFormat":   "{givenName}.{surname}"
+    },
+    "Sales": {
+      "groupIds":    ["<Sales group object id>"],
+      "licenseSkus": ["POWERAPPS_DEV"],
+      "upnFormat":   "{givenName}.{surname}"
+    },
+    "Finance": {
+      "groupIds":    ["<Finance group object id>"],
+      "licenseSkus": ["POWERAPPS_DEV"],
+      "upnFormat":   "{givenName}.{surname}"
+    }
   },
 
   "offboarding": {
