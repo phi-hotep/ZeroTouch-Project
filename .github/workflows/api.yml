@@ -81,14 +81,25 @@ jobs:
           # new package is serving and the host key works, without touching the tenant.
           # The full Joiner/Mover/Leaver check stays manual: scripts/Test-Endpoint.ps1.
           $key = az functionapp keys list -g $env:RESOURCE_GROUP -n $env:FUNCTION_APP --query functionKeys.default -o tsv
+          if (-not $key) { throw 'Could not read the host default key.' }
           Write-Output "::add-mask::$key"
-          $url = "https://$(az functionapp show -g $env:RESOURCE_GROUP -n $env:FUNCTION_APP --query defaultHostName -o tsv)/api/LifecycleHttp"
+          # Not 'az functionapp show --query defaultHostName': for a Flex app it returns the
+          # raw ARM shape, where the field sits under properties. az resource show is stable.
+          $hostName = az resource show -g $env:RESOURCE_GROUP -n $env:FUNCTION_APP `
+            --resource-type Microsoft.Web/sites --query properties.defaultHostName -o tsv
+          if (-not $hostName) { throw 'Could not read the Function hostname.' }
+          $url = "https://$hostName/api/LifecycleHttp"
           $body = '{"action":"Bogus"}'
           for ($i = 1; $i -le 10; $i++) {
-            $r = Invoke-WebRequest $url -Method Post -Body $body -ContentType 'application/json' `
-              -Headers @{ 'x-functions-key' = $key } -SkipHttpErrorCheck
-            Write-Output "Attempt ${i}: HTTP $($r.StatusCode)"
-            if ($r.StatusCode -eq 400 -and $r.Content -match 'Invalid action') { 'Smoke test passed.' | Add-Content $env:GITHUB_STEP_SUMMARY; exit 0 }
+            try {
+              $r = Invoke-WebRequest $url -Method Post -Body $body -ContentType 'application/json' `
+                -Headers @{ 'x-functions-key' = $key } -SkipHttpErrorCheck
+              Write-Output "Attempt ${i}: HTTP $($r.StatusCode)"
+              if ($r.StatusCode -eq 400 -and $r.Content -match 'Invalid action') { 'Smoke test passed.' | Add-Content $env:GITHUB_STEP_SUMMARY; exit 0 }
+            } catch {
+              # Connection errors while the app restarts after publish: retry, don't fail.
+              Write-Output "Attempt ${i}: $($_.Exception.Message)"
+            }
             Start-Sleep -Seconds 15     # cold start after a deploy can take a while
           }
           throw 'Smoke test failed: the Function did not answer 400 to an invalid action.'
