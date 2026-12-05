@@ -90,16 +90,26 @@ jobs:
           if (-not $hostName) { throw 'Could not read the Function hostname.' }
           $url = "https://$hostName/api/LifecycleHttp"
           $body = '{"action":"Bogus"}'
+          $serving = $false
           for ($i = 1; $i -le 10; $i++) {
             try {
               $r = Invoke-WebRequest $url -Method Post -Body $body -ContentType 'application/json' `
                 -Headers @{ 'x-functions-key' = $key } -SkipHttpErrorCheck
               Write-Output "Attempt ${i}: HTTP $($r.StatusCode)"
-              if ($r.StatusCode -eq 400 -and $r.Content -match 'Invalid action') { 'Smoke test passed.' | Add-Content $env:GITHUB_STEP_SUMMARY; exit 0 }
+              if ($r.StatusCode -eq 400 -and $r.Content -match 'Invalid action') { $serving = $true; break }
             } catch {
               # Connection errors while the app restarts after publish: retry, don't fail.
               Write-Output "Attempt ${i}: $($_.Exception.Message)"
             }
             Start-Sleep -Seconds 15     # cold start after a deploy can take a while
           }
-          throw 'Smoke test failed: the Function did not answer 400 to an invalid action.'
+          if (-not $serving) { throw 'Smoke test failed: the Function did not answer 400 to an invalid action.' }
+
+          # Roster sync route: a missing mode is rejected with 400 before any Graph call.
+          $r = Invoke-WebRequest "https://$hostName/api/bulk-import" -Method Post -Body 'employeeId' `
+            -ContentType 'text/csv' -Headers @{ 'x-functions-key' = $key } -SkipHttpErrorCheck
+          Write-Output "bulk-import: HTTP $($r.StatusCode)"
+          if ($r.StatusCode -ne 400 -or $r.Content -notmatch 'Invalid mode') {
+            throw 'Smoke test failed: /api/bulk-import did not answer 400 to a request without mode.'
+          }
+          'Smoke test passed (LifecycleHttp + bulk-import).' | Add-Content $env:GITHUB_STEP_SUMMARY
