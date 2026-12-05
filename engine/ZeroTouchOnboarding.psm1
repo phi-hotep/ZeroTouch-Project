@@ -30,6 +30,11 @@ function New-ZtUser {
         UsageLocation is set at creation because license assignment FAILS without
         it (Graph requires a usage location before granting any SKU).
 
+        With -EmployeeId, the user is created in roster-sync scope: employeeId set and
+        employeeType = 'ZeroTouch' (v2 managed scope). The create is refused if another
+        user already holds that employeeId, because roster sync matches on it.
+        Without it, the user is created untagged (roster sync will not manage it).
+
         Graph permission: User.ReadWrite.All
     #>
     [CmdletBinding(SupportsShouldProcess)]
@@ -41,13 +46,28 @@ function New-ZtUser {
         [string]$Surname,
         [string]$JobTitle,
         [string]$Department,
-        [string]$UsageLocation = 'CA'
+        [string]$UsageLocation = 'CA',
+        [string]$EmployeeId,
+        [string]$EmployeeType = 'ZeroTouch'
     )
 
-    $existing = Get-MgUser -Filter "userPrincipalName eq '$UserPrincipalName'" -ErrorAction SilentlyContinue
+    $existing = Get-MgUser -Filter "userPrincipalName eq '$($UserPrincipalName -replace "'", "''")'" -ErrorAction SilentlyContinue
     if ($existing) {
         Write-ZtLog "User $UserPrincipalName already exists (id $($existing.Id)). Skipping create." -Level WARN
         return [pscustomobject]@{ User = $existing; TempPassword = $null; Created = $false }
+    }
+
+    if ($EmployeeId) {
+        # employeeId filtering is an advanced query: needs ConsistencyLevel + $count.
+        $holder = Get-MgUser -Filter "employeeId eq '$($EmployeeId -replace "'", "''")'" `
+            -ConsistencyLevel eventual -CountVariable holderCount -Property Id, UserPrincipalName `
+            -ErrorAction Stop | Select-Object -First 1
+        if ($holder) {
+            throw "employeeId '$EmployeeId' already belongs to $($holder.UserPrincipalName). Refusing to create $UserPrincipalName with a duplicate employeeId."
+        }
+    }
+    else {
+        Write-ZtLog "No employeeId for ${UserPrincipalName}: created untagged, so roster sync will not manage it." -Level WARN
     }
 
     $tempPassword = New-ZtPassword
@@ -66,6 +86,10 @@ function New-ZtUser {
     if ($Surname)    { $params.Surname    = $Surname }
     if ($JobTitle)   { $params.JobTitle   = $JobTitle }
     if ($Department) { $params.Department = $Department }
+    if ($EmployeeId) {
+        $params.EmployeeId   = $EmployeeId
+        $params.EmployeeType = $EmployeeType
+    }
 
     if (-not $PSCmdlet.ShouldProcess($UserPrincipalName, 'Create Entra ID user')) {
         return [pscustomobject]@{ User = $null; TempPassword = $null; Created = $false }
@@ -100,7 +124,7 @@ function Set-ZtUserLicense {
     )
 
     if ([string]::IsNullOrWhiteSpace($SkuPartNumber)) {
-        Write-ZtLog "No licenseSkuPartNumber configured. SIMULATING (no license stage)." -Level WARN
+        Write-ZtLog "No license SKU configured. SIMULATING (no license stage)." -Level WARN
         return [pscustomobject]@{ Assigned = $false; Simulated = $true; Reason = 'No SKU configured' }
     }
 
@@ -354,8 +378,12 @@ function Invoke-ZtOnboarding {
         Runs all four stages for one normalized new-hire object:
             $hire = [pscustomobject]@{
                 FirstName = 'Ada'; LastName = 'Byron'; Department = 'Engineering';
-                JobTitle = 'Developer'; PersonalEmail = 'ada@example.com'
+                JobTitle = 'Developer'; PersonalEmail = 'ada@example.com'; EmployeeId = 'E1001'
             }
+        EmployeeId (optional here, required by the web form) puts the user in roster
+        scope. UsageLocation is optional and defaults to the config's usageLocation.
+        Groups, license SKUs and the UPN format come from the department rule
+        (Get-ZtDepartmentRule), the same rule the roster plan uses.
         Each stage is independently idempotent, so the whole pipeline is safe to re-run.
         Supports -WhatIf (flows to every changing stage).
     #>
@@ -372,13 +400,22 @@ function Invoke-ZtOnboarding {
     $department    = Get-ZtProp $Hire 'Department'
     $jobTitle      = Get-ZtProp $Hire 'JobTitle'
     $personalEmail = Get-ZtProp $Hire 'PersonalEmail'
+    $employeeId    = Get-ZtProp $Hire 'EmployeeId'
+    $usageLocation = Get-ZtProp $Hire 'UsageLocation'
+    if (-not $usageLocation) { $usageLocation = $cfg.usageLocation }
 
     if (-not $firstName -or -not $lastName) {
         throw "Onboarding requires FirstName and LastName."
     }
 
-    $mailNickname = ($firstName + '.' + $lastName).ToLower() -replace '[^a-z0-9.]', ''
-    $upn          = "$mailNickname@$($cfg.upnDomain)"
+    $rule = Get-ZtDepartmentRule -Department $department -Config $cfg
+    if (-not $rule.Known) {
+        Write-ZtLog "Department '$department' is not configured: default groups only." -Level WARN
+    }
+    $names        = Get-ZtUserPrincipalName -GivenName $firstName -Surname $lastName `
+                        -UpnFormat $rule.UpnFormat -Domain $cfg.upnDomain
+    $mailNickname = $names.MailNickname
+    $upn          = $names.UserPrincipalName
     $displayName  = "$firstName $lastName"
 
     Write-ZtLog "=== Onboarding $displayName <$upn> (dept: $department) ===" -Level INFO
@@ -386,7 +423,7 @@ function Invoke-ZtOnboarding {
     # 1. user
     $u = New-ZtUser -DisplayName $displayName -UserPrincipalName $upn -MailNickname $mailNickname `
                     -GivenName $firstName -Surname $lastName -JobTitle $jobTitle `
-                    -Department $department -UsageLocation $cfg.usageLocation
+                    -Department $department -UsageLocation $usageLocation -EmployeeId $employeeId
 
     # Under -WhatIf the user object is null; report the intended UPN and stop.
     if (-not $u.User) {
@@ -395,14 +432,18 @@ function Invoke-ZtOnboarding {
     }
     $userId = $u.User.Id
 
-    # 2. license
-    $license = Set-ZtUserLicense -UserId $upn -SkuPartNumber $cfg.licenseSkuPartNumber
+    # 2. licenses: the department's SKUs (one result when there is exactly one SKU,
+    #    the v1 shape; a simulated result when none is configured)
+    $licenses = @(foreach ($sku in $rule.LicenseSkus) { Set-ZtUserLicense -UserId $upn -SkuPartNumber $sku })
+    $license = switch ($licenses.Count) {
+        0       { Write-ZtLog "No license SKU configured for '$department'. SIMULATING (no license stage)." -Level WARN
+                  [pscustomobject]@{ Assigned = $false; Simulated = $true; Reason = 'No SKU configured' } }
+        1       { $licenses[0] }
+        default { $licenses }
+    }
 
-    # 3. groups: default groups + any mapped to the department
-    $groupIds = @($cfg.defaultGroupIds)
-    $deptProp = $cfg.departmentGroupMap.PSObject.Properties | Where-Object Name -EQ $department
-    if ($deptProp) { $groupIds += $deptProp.Value }
-    $groupIds = $groupIds | Where-Object { $_ -and $_ -notmatch '^0{8}-0{4}-0{4}-0{4}-0{12}$' } | Select-Object -Unique
+    # 3. groups: default groups + the department's groups
+    $groupIds = $rule.GroupIds
     $groups = if ($groupIds) { Add-ZtUserToGroups -UserId $userId -GroupIds $groupIds } else { @() }
 
     # 4. welcome email
@@ -414,6 +455,7 @@ function Invoke-ZtOnboarding {
     return [pscustomobject]@{
         UserPrincipalName = $upn
         UserId            = $userId
+        EmployeeId        = $employeeId
         Created           = $u.Created
         License           = $license
         Groups            = $groups

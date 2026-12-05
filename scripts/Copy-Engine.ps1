@@ -42,8 +42,9 @@ $sharedDir  = Join-Path $repoRoot 'azure-function/shared'
 
 if (-not (Test-Path $sharedDir)) { New-Item -ItemType Directory -Path $sharedDir -Force | Out-Null }
 
-# Copy the four modules (not the CLI/watcher scripts — the Function only needs the engine).
-$modules = 'ZeroTouch.Common.psm1', 'ZeroTouchOnboarding.psm1', 'ZeroTouchOffboarding.psm1', 'ZeroTouchLifecycle.psm1'
+# Copy the engine modules (not the CLI/watcher scripts — the Function only needs the engine).
+$modules = 'ZeroTouch.Common.psm1', 'ZeroTouchOnboarding.psm1', 'ZeroTouchOffboarding.psm1',
+           'ZeroTouchLifecycle.psm1', 'ZeroTouchRoster.psm1'
 foreach ($m in $modules) {
     $src = Join-Path $engineDir $m
     if (-not (Test-Path $src)) { throw "Missing engine module: $src" }

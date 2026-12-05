@@ -8,8 +8,9 @@
     -Execute to actually apply the change. The dry run now works correctly: -WhatIf
     is forwarded through the router to every nested stage, so nothing is changed.
 
-    Joiner:
-        ./Invoke-Lifecycle.ps1 -Action Joiner -FirstName Ada -LastName Byron `
+    Joiner (-EmployeeId puts the user in roster-sync scope; without it the account
+    is created untagged and roster sync won't manage it):
+        ./Invoke-Lifecycle.ps1 -Action Joiner -EmployeeId E1001 -FirstName Ada -LastName Byron `
             -Department Engineering -JobTitle Developer -PersonalEmail ada@example.com
 
     Mover (dry run, then for real):
@@ -28,6 +29,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('Joiner', 'Mover', 'Leaver')][string]$Action,
 
     # Joiner fields
+    [ValidateLength(0, 16)][string]$EmployeeId,
     [string]$FirstName,
     [string]$LastName,
     [string]$Department,
@@ -69,6 +71,7 @@ switch ($Action) {
 
 $request = [pscustomobject]@{
     Action            = $Action
+    EmployeeId        = $EmployeeId
     FirstName         = $FirstName
     LastName          = $LastName
     Department        = $Department

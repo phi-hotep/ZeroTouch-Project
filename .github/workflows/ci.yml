@@ -1,6 +1,6 @@
 name: ZeroTouch CI
 
-# PR gate: these two jobs are the required checks on master.
+# PR gate: these three jobs are the required checks on master.
 # Deploys live in infra.yml, api.yml and web.yml.
 
 on:
@@ -52,3 +52,23 @@ jobs:
             Write-Error "PSScriptAnalyzer found errors."
             exit 1
           }
+
+  pester:
+    name: PowerShell — Pester
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        # Pinned to the local dev version, like Flutter: bump deliberately.
+        run: Install-Module Pester -RequiredVersion 6.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
+      - name: Run engine tests
+        shell: pwsh
+        # Graph is stubbed in engine/tests/TestHelpers.ps1: no SDK install, no tenant access.
+        run: |
+          Import-Module Pester -RequiredVersion 6.0.0
+          $config = New-PesterConfiguration
+          $config.Run.Path = 'engine/tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config

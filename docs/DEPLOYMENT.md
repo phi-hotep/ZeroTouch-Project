@@ -86,8 +86,8 @@ cd engine
 
 # 3. Fill in config.json
 Copy-Item config.sample.json config.json
-#   set upnDomain, licenseSkuPartNumber (POWERAPPS_DEV), defaultGroupIds,
-#   departmentGroupMap (your group object ids), senderEmail
+#   set upnDomain, defaultGroupIds, senderEmail, and 'departments'
+#   (per department: your group object ids, licenseSkus such as POWERAPPS_DEV)
 
 # 4. Run one Joiner
 ./Invoke-Lifecycle.ps1 -Action Joiner -FirstName Ada -LastName Byron `
@@ -215,15 +215,17 @@ $key = az functionapp keys list -g rg-zerotouch-v2 -n <functionAppName> `
 
 ## Phase 5 — Connect Flutter
 
-```powershell
-# Allow the Flutter origin (CORS). Replace PORT with what 'flutter run' prints.
-az functionapp cors add --name func-zerotouch --resource-group rg-zerotouch `
-  --allowed-origins http://localhost:PORT
+CORS is declared in Bicep: add the Flutter origin (for example
+`http://localhost:PORT`, with the port `flutter run` prints) to
+`corsAllowedOrigins` in `infra/main.bicepparam` (CI: the `ZT_CORS_ORIGINS`
+variable) and redeploy. A portal or `az functionapp cors add` change is undone by
+the next infra deploy.
 
+```powershell
 cd flutter-intake
 flutter pub get
 flutter run -d chrome `
-  --dart-define=FUNCTION_URL=https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
+  --dart-define=FUNCTION_URL=https://<functionAppName>.azurewebsites.net/api/LifecycleHttp `
   --dart-define=FUNCTION_KEY=<function-key>
 ```
 
@@ -253,13 +255,13 @@ confirm the change in the Entra admin center.
 
 ```powershell
 flutter build web --release `
-  --dart-define=FUNCTION_URL=https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
+  --dart-define=FUNCTION_URL=https://<functionAppName>.azurewebsites.net/api/LifecycleHttp `
   --dart-define=FUNCTION_KEY=<function-key>
 ```
 
 Deploy `build/web` to Cloudflare Pages, Firebase Hosting, Azure Static Web Apps,
-or GitHub Pages. **After hosting, re-run the CORS command with your public URL**,
-or the browser will block the calls.
+or GitHub Pages. **After hosting, add your public URL to `corsAllowedOrigins`**
+(see Phase 5) and redeploy the infra, or the browser will block the calls.
 
 ### Redeploy checklist (Cloudflare Pages, manual)
 
@@ -277,7 +279,7 @@ empty Function URL and the form fails at submit time with
    ```powershell
    cd flutter-intake
    flutter build web --release `
-     --dart-define=FUNCTION_URL=https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
+     --dart-define=FUNCTION_URL=https://<functionAppName>.azurewebsites.net/api/LifecycleHttp `
      --dart-define=FUNCTION_KEY=<function-key>
    ```
 
@@ -464,7 +466,7 @@ through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 | Symptom | Cause / fix |
 |---|---|
 | Insufficient privileges (Graph) | Admin consent not granted, or a permission missing. Wait 5–15 min after consent. |
-| License stage always SIMULATING | No matching SKU with free units. Set `licenseSkuPartNumber` to `POWERAPPS_DEV`. |
+| License stage always SIMULATING | No matching SKU with free units. Put `POWERAPPS_DEV` in the department's `licenseSkus`. |
 | Engine loads but Graph cmdlets are missing | `azure-function/Modules/` wasn't bundled. Run `Copy-Engine.ps1` (without `-SkipModules`) and re-publish. |
 | `Secret ... not found` or Graph auth fails right after deploy | Key Vault references not resolved yet: seed the vault (4.3), then `az functionapp restart`. Portal → Function App → Environment variables shows each reference's status. |
 | 401 with a key from `function keys list` | On Flex that list is empty; use the host key (`az functionapp keys list --query functionKeys.default`). |

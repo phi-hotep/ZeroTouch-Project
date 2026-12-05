@@ -1,0 +1,4 @@
+employeeId,givenName,surname,department,jobTitle,usageLocation,managerEmployeeId,startDate
+E1001,Ada,Byron,Engineering,Engineering Manager,CA,,2026-01-05
+E1002,Grace,Hopper,Engineering,Developer,CA,E1001,2026-02-02
+E1003,Alan,Turing,Sales,Account Executive,CA,,2026-03-09

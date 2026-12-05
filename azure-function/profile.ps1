@@ -16,6 +16,8 @@ $env:ZT_LOG_DIR = Join-Path ([System.IO.Path]::GetTempPath()) 'zerotouch'
 $enginePath = Join-Path $PSScriptRoot 'shared/ZeroTouchLifecycle.psm1'
 if (Test-Path $enginePath) {
     Import-Module $enginePath -Force
+    # Roster sync (BulkImport). Depends on Common only, like the router.
+    Import-Module (Join-Path $PSScriptRoot 'shared/ZeroTouchRoster.psm1') -Force
     Write-Host "ZeroTouch: engine loaded (profile.ps1)."
 } else {
     Write-Host "ZeroTouch: WARNING: engine not found at $enginePath. Did you run scripts/Copy-Engine.ps1 before deploying?"
