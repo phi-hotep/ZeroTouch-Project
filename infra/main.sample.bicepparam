@@ -18,5 +18,5 @@ param deployerPrincipalId = '<your-object-id>'
 // Pin to the first day of the month you first deploy in. Don't change it afterwards.
 param budgetStartDate = '2026-12-01'
 
-// Flip to true once Zt-SendGridKey is in the vault.
-param enableSendGrid = false
+// Flip to true once Zt-EmailApiKey (Resend) is in the vault.
+param enableEmail = false

@@ -167,7 +167,7 @@ The router module stays the single front door for writes.
 
 **Acceptance:** plan endpoint makes zero write calls to Graph (verified by tests); Pester suite green in CI.
 
-**Day 3 outcome (2026-12-05): built, 58 Pester tests green locally; CI run pending on the PR.** A read-only plan against the real tenant (sample roster, 3 joiners) matched expectations.
+**Day 3 outcome (2026-12-05): done, 58 Pester tests green locally and in CI (PR #4).** A read-only plan against the real tenant (sample roster, 3 joiners) matched expectations.
 - Decisions: the single-user Joiner **requires** `employeeId` in the form and `run.ps1` (max 16 characters, the Entra limit); the engine, CLI and watcher keep it optional with a WARN. `POST /api/bulk-import?mode=plan` takes the roster as **raw CSV text** (`Content-Type: text/csv`), parsed server-side; the response is `{ ok, mode, plan }`.
 - One source for department rules: `Get-ZtDepartmentRule` (Common) feeds Joiner, Mover and the plan, so the plan describes what apply does. It reads `departments` and falls back to the v1 `departmentGroupMap` + `licenseSkuPartNumber` when that section is absent. The live `engine/config.json` (and the `ZT_CONFIG_JSON` secret) still has no `departments` section: it works through the fallback, but should be migrated.
 - Plan shape, beyond section 2.3: rows also carry `rowNumber`, `displayName`, `department`, `changes[]` (`attribute`, `from`, `to`); `issues[]` items are `{ severity, code, message }`; `manager` is `{ employeeId, userPrincipalName, pending }`. The summary adds `blockingErrors`, `managedUsers`, `activeManagedUsers`, `hybridTenant`, `warnings[]`, and a top-level `groups` map (id to display name).
@@ -188,7 +188,7 @@ The router module stays the single front door for writes.
 - [ ] One failed row never aborts the run: catch, record, continue.
 - [ ] Cap: **50 actions per run** (actions, not roster rows). Measure real per-row timing on Day 4 and adjust the cap against the **~230 s HTTP response limit** of the Azure front end. That limit applies on every plan, whatever `functionTimeout` says (set to 10 min on Day 1). Above the cap, refuse with a clear message.
 - [ ] Handle 429 with `Retry-After` in any Graph call the rows hit.
-- [ ] Per-row results + SendGrid summary to HR/IT.
+- [ ] Per-row results + email summary to HR/IT (Resend, through `Send-ZtEmail`).
 
 > **Why not `$batch` in v2:** the engine's stage functions make one call per user per stage. Reusing them gets correctness and idempotency for free; rewriting them for `$batch` would take days. Batching moves to v2.1 together with async processing.
 

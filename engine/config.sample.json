@@ -3,7 +3,9 @@
 
   "upnDomain": "<yourtenant>.onmicrosoft.com",
   "usageLocation": "CA",
-  "senderEmail": "onboarding@yourverifieddomain.com",
+  "senderEmail": "onboarding@<your Resend-verified domain>",
+  "replyToEmail": "<a real inbox that reads replies>",
+  "_emailNote": "Email goes through Resend. senderEmail must be on the domain verified in Resend. replyToEmail is where replies land: the sending domain usually receives no mail. Leave the Zt-EmailApiKey secret unset and every email is SIMULATED.",
 
   "defaultGroupIds": [
     "00000000-0000-0000-0000-000000000000"
@@ -34,7 +36,7 @@
     "removeAllLicenses": true,
     "removeFromAllGroups": true,
     "groupExclusions": [],
-    "reportTo": "it-team@yourverifieddomain.com",
+    "reportTo": "<a real inbox for offboarding reports>",
     "retentionDays": 30
   },
 

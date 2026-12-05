@@ -28,19 +28,19 @@ if (-not (Get-SecretVault -Name $VaultName -ErrorAction SilentlyContinue)) {
 $tenantId     = Read-Host 'Entra tenant ID (GUID)'
 $clientId     = Read-Host 'App (client) ID (GUID)'
 $clientSecret = Read-Host 'App client secret VALUE' -AsSecureString
-$sendGridKey  = Read-Host 'SendGrid API key (press Enter to skip email)' -AsSecureString
+$emailApiKey  = Read-Host 'Resend API key, sending access (press Enter to skip email)' -AsSecureString
 
 Set-Secret -Name 'Zt-TenantId'     -Secret $tenantId     -Vault $VaultName
 Set-Secret -Name 'Zt-ClientId'     -Secret $clientId     -Vault $VaultName
 Set-Secret -Name 'Zt-ClientSecret' -Secret $clientSecret -Vault $VaultName
 
-# Only store the SendGrid key if one was actually provided.
-$sgPlain = [System.Net.NetworkCredential]::new('', $sendGridKey).Password
-if (-not [string]::IsNullOrWhiteSpace($sgPlain)) {
-    Set-Secret -Name 'Zt-SendGridKey' -Secret $sendGridKey -Vault $VaultName
+# Only store the email key if one was actually provided.
+$keyPlain = [System.Net.NetworkCredential]::new('', $emailApiKey).Password
+if (-not [string]::IsNullOrWhiteSpace($keyPlain)) {
+    Set-Secret -Name 'Zt-EmailApiKey' -Secret $emailApiKey -Vault $VaultName
     Write-Host "Stored 4 secrets in vault '$VaultName'." -ForegroundColor Green
 } else {
-    Write-Host "Stored 3 secrets in vault '$VaultName' (SendGrid skipped — email will SIMULATE)." -ForegroundColor Green
+    Write-Host "Stored 3 secrets in vault '$VaultName' (email key skipped: email will SIMULATE)." -ForegroundColor Green
 }
 
 Write-Host ""

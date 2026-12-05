@@ -40,8 +40,8 @@ param corsAllowedOrigins array = []
 @description('Engine config (the content of engine/config.json) as a JSON string. Delivered to the Function as the ZT_CONFIG_JSON App Setting.')
 param ztConfigJson string
 
-@description('Set true only after Zt-SendGridKey exists in the vault.')
-param enableSendGrid bool = false
+@description('Set true only after Zt-EmailApiKey (Resend) exists in the vault.')
+param enableEmail bool = false
 
 // ── Key Vault ────────────────────────────────────────────────────────────────────
 @description('Optional: object id of the person/pipeline that seeds secrets. Gets Key Vault Secrets Officer.')
@@ -109,7 +109,7 @@ module functionApp 'modules/functionapp.bicep' = {
     instanceMemoryMB: instanceMemoryMB
     corsAllowedOrigins: corsAllowedOrigins
     ztConfigJson: ztConfigJson
-    enableSendGrid: enableSendGrid
+    enableEmail: enableEmail
     tags: tags
   }
 }

@@ -8,6 +8,7 @@
         Get-ZtConfig       loads config from ZT_CONFIG_JSON or config.json (cached)
         Get-ZtSecret       vault-first / env-var fallback secret resolution
         Connect-ZtGraph    app-only Microsoft Graph connection (idempotent)
+        Send-ZtEmail       sends email through Resend (simulated when no key)
         New-ZtPassword     complex temp password generator
         Get-ZtWritableDir  resolves a writable directory (ZT_LOG_DIR / TEMP / script dir)
         Get-ZtDepartmentRule / -RuleSet  department -> groups, license SKUs, UPN format
@@ -349,6 +350,70 @@ function Connect-ZtGraph {
     Write-ZtLog "Connected to Microsoft Graph (tenant $tenantId)." -Level INFO
 }
 
+function Send-ZtEmail {
+    <#
+        The one place that sends email: Resend's REST API (POST /emails, Bearer key).
+        Every caller (welcome email, offboarding report, roster apply summary) goes
+        through here, so swapping provider means changing only this function.
+
+        From must be on the domain verified in Resend. ReplyTo matters because the
+        sending subdomain receives no mail: replies would bounce without it.
+
+        No key configured (Zt-EmailApiKey missing or blank) -> SIMULATED, zero HTTP
+        calls, so local runs and demos work without an email provider. A send
+        failure is logged and returned, never thrown: email is the last stage of
+        every pipeline and must not undo or abort the identity work before it.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string[]]$To,
+        [Parameter(Mandatory)][string]$From,
+        [string]$FromName,
+        [Parameter(Mandatory)][string]$Subject,
+        [Parameter(Mandatory)][string]$Text,
+        [string]$Html,
+        [string]$ReplyTo
+    )
+
+    $recipients = $To -join ', '
+
+    $apiKey = $null
+    try { $apiKey = Get-ZtSecret -Name 'Zt-EmailApiKey' } catch { $apiKey = $null }
+    if ([string]::IsNullOrWhiteSpace($apiKey)) {
+        Write-ZtLog "No email API key configured. SIMULATING email '$Subject' to $recipients." -Level WARN
+        return [pscustomobject]@{ Sent = $false; Simulated = $true; Id = $null; Reason = 'No email API key' }
+    }
+
+    $payload = [ordered]@{
+        from    = if ($FromName) { "$FromName <$From>" } else { $From }
+        to      = @($To)
+        subject = $Subject
+        text    = $Text
+    }
+    if ($Html)    { $payload.html     = $Html }
+    if ($ReplyTo) { $payload.reply_to = $ReplyTo }
+
+    if (-not $PSCmdlet.ShouldProcess($recipients, "Send email '$Subject'")) {
+        return [pscustomobject]@{ Sent = $false; Simulated = $false; Id = $null; Reason = 'WhatIf' }
+    }
+
+    # UTF-8 bytes, so accented names and typographic characters survive on every
+    # PowerShell version (a string body is not UTF-8 by default on older 7.x).
+    $body = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 5))
+    try {
+        $resp = Invoke-RestMethod -Method Post -Uri 'https://api.resend.com/emails' `
+                    -Headers @{ Authorization = "Bearer $apiKey" } `
+                    -ContentType 'application/json; charset=utf-8' -Body $body -ErrorAction Stop
+        $id = Get-ZtProp $resp 'id'
+        Write-ZtLog "Email '$Subject' accepted by Resend for $recipients (id $id)." -Level INFO
+        return [pscustomobject]@{ Sent = $true; Simulated = $false; Id = $id; Reason = 'Accepted by Resend (HTTP 200)' }
+    }
+    catch {
+        Write-ZtLog "Email '$Subject' to $recipients failed: $($_.Exception.Message)" -Level ERROR
+        return [pscustomobject]@{ Sent = $false; Simulated = $false; Id = $null; Reason = $_.Exception.Message }
+    }
+}
+
 function New-ZtPassword {
     <# Generates a complex temp password. Excludes ambiguous chars (0/O, 1/l/I). #>
     param([int]$Length = 16)
@@ -376,5 +441,5 @@ function New-ZtPassword {
 }
 
 Export-ModuleMember -Function `
-    Write-ZtLog, Get-ZtConfig, Get-ZtSecret, Connect-ZtGraph, New-ZtPassword, Get-ZtWritableDir, Get-ZtProp,
+    Write-ZtLog, Get-ZtConfig, Get-ZtSecret, Connect-ZtGraph, Send-ZtEmail, New-ZtPassword, Get-ZtWritableDir, Get-ZtProp,
     Get-ZtDepartmentRuleSet, Get-ZtDepartmentRule, Get-ZtUserPrincipalName

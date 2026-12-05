@@ -15,7 +15,7 @@ the trailing backtick with a backslash (`\`).
 | 3 — Function local | Run the engine inside the Functions host locally |
 | 4 — Deploy | Publish the Function to Azure |
 | 5 — Flutter | Connect the web form through CORS |
-| 6 — SendGrid | Send the welcome email |
+| 6 — Email (Resend) | Send the welcome email and reports |
 | 7 — Host (optional) | Publish the Flutter web build |
 | 8 — CI/CD | Merging to `master` deploys infra, API and web (GitHub Actions) |
 
@@ -81,12 +81,12 @@ Install-Module Microsoft.PowerShell.SecretManagement, `
 
 cd engine
 
-# 2. Store secrets (prompts for tenant/client/secret/SendGrid)
+# 2. Store secrets (prompts for tenant/client/secret and the optional Resend key)
 ./Setup-Secrets.ps1
 
 # 3. Fill in config.json
 Copy-Item config.sample.json config.json
-#   set upnDomain, defaultGroupIds, senderEmail, and 'departments'
+#   set upnDomain, defaultGroupIds, senderEmail, replyToEmail, and 'departments'
 #   (per department: your group object ids, licenseSkus such as POWERAPPS_DEV)
 
 # 4. Run one Joiner
@@ -109,7 +109,7 @@ Leaver **without** `-Execute` is a dry run and changes nothing.
 # 2. Local secrets
 cd azure-function
 Copy-Item local.settings.sample.json local.settings.json
-#   fill in Zt_TenantId, Zt_ClientId, Zt_ClientSecret, Zt_SendGridKey
+#   fill in Zt_TenantId, Zt_ClientId, Zt_ClientSecret, Zt_EmailApiKey (blank = simulate)
 
 # 3. Start the host
 func start
@@ -132,7 +132,7 @@ group:
 |---|---|
 | Function App + plan | **Flex Consumption** (FC1, Linux), PowerShell 7.6, 0 always-ready instances, max 2 instances, HTTPS only, system-assigned managed identity |
 | Storage account | Host storage + deployment package container. Shared-key access **disabled**; the Function reaches it with its identity |
-| Key Vault | RBAC mode. Holds `Zt-TenantId`, `Zt-ClientId`, `Zt-ClientSecret`, `Zt-SendGridKey` |
+| Key Vault | RBAC mode. Holds `Zt-TenantId`, `Zt-ClientId`, `Zt-ClientSecret`, `Zt-EmailApiKey` |
 | Log Analytics + App Insights | Daily ingestion cap (0.1 GB), 30-day retention |
 | Budget | CA$5/month on the resource group, alerts at 50% and 100% to Owners |
 
@@ -183,8 +183,11 @@ vault (Phase 2) into Key Vault, then restart so the references re-resolve:
 az functionapp restart -g rg-zerotouch-v2 -n <functionAppName>
 ```
 
-If a SendGrid key was stored, set `enableSendGrid = true` in
-`main.bicepparam` and re-run 4.2. Without it, email simulates.
+If an email key was stored (`Zt-EmailApiKey`, Phase 6), set `enableEmail = true`
+in `main.bicepparam` (CI: `infra/main.ci.bicepparam`) and re-run 4.2. Without
+it, email simulates. Keep it `false` until the secret is in the vault: an
+unresolved Key Vault reference reaches the engine as a literal string, and
+email would then fail instead of simulating.
 
 ### 4.4 Code
 
@@ -236,18 +239,48 @@ confirm the change in the Entra admin center.
 
 ---
 
-## Phase 6 — SendGrid welcome email
+## Phase 6 — Email (Resend)
 
-1. Create a SendGrid account (60-day trial, 100 emails/day). Permanently free
-   alternatives: Resend or Brevo (the email function is provider-agnostic).
-2. Settings → Sender Authentication → Single Sender Verification → verify an
-   address. SendGrid rejects unverified senders.
-3. Settings → API Keys → create a Restricted Access key with **Mail Send** only.
-   Put it in the `Zt_SendGridKey` App Setting; set `senderEmail` in `config.json`
-   to the verified address, re-run `Copy-Engine.ps1`, and re-publish.
-4. Submit a Joiner and check the personal-email inbox.
+Every email (welcome, offboarding report, roster apply summary) goes through
+one function, `Send-ZtEmail` in `ZeroTouch.Common.psm1`, which calls Resend's
+REST API. Resend's free tier allows 3,000 emails a month, 100 a day, one domain.
+Without a key, every email stage simulates (`Simulated = true`) and the rest of
+the pipeline runs normally.
 
-**Checkpoint:** the welcome email arrives with the UPN and temporary password.
+1. Create a Resend account. **Domains → Add domain**: use a subdomain you
+   control (for example `zerotouch.example.com`), so the records don't touch
+   the parent domain's own mail.
+2. Add the DNS records Resend shows (DKIM `resend._domainkey`, plus the MX and
+   SPF TXT records on `send.<subdomain>`; DMARC is optional) at your DNS host.
+   They live on child names, so an existing CNAME on the subdomain itself (for
+   example the web app) does not conflict. Wait for the domain to show
+   **Verified**.
+3. **API Keys → Create**: permission **Sending access**, restricted to that
+   domain.
+4. In `config.json`, set `senderEmail` to an address on the verified domain
+   (for example `onboarding@zerotouch.example.com`), `replyToEmail` to a real
+   inbox (the sending subdomain receives no mail, and the welcome email invites
+   replies), and `offboarding.reportTo` to the inbox that gets reports.
+   In CI, update the `ZT_CONFIG_JSON` secret with the new config.
+5. Store the key locally (the vault asks for its password):
+
+   ```powershell
+   Set-Secret -Name Zt-EmailApiKey -Vault ZeroTouch -Secret (Read-Host 'Resend API key' -AsSecureString)
+   ```
+
+   (`engine/Setup-Secrets.ps1` asks for it too, along with the other three.)
+6. Seed Key Vault and turn the reference on: run
+   `scripts/Set-ZtKeyVaultSecrets.ps1` (4.3), set `enableEmail = true` and
+   deploy the infra (4.2, or merge to `master`), then restart the Function App.
+7. Submit a Joiner and check the personal-email inbox.
+
+**Checkpoint:** the welcome email arrives from the verified domain with the UPN
+and temporary password, and replying to it goes to `replyToEmail`. The Function
+log shows `accepted by Resend` with the email id.
+
+> **Daily cap.** 100 emails a day on the free tier. A 50-action roster apply plus
+> its summary fits, but several test runs in one day can hit it; Resend then
+> rejects the call and the stage returns the error without aborting the run.
 
 ---
 
@@ -471,7 +504,8 @@ through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 | `Secret ... not found` or Graph auth fails right after deploy | Key Vault references not resolved yet: seed the vault (4.3), then `az functionapp restart`. Portal → Function App → Environment variables shows each reference's status. |
 | 401 with a key from `function keys list` | On Flex that list is empty; use the host key (`az functionapp keys list --query functionKeys.default`). |
 | CORS error in browser console | Run `az functionapp cors add` for the exact Flutter origin. |
-| SendGrid 403 / sender not verified | Verify the Single Sender and match `senderEmail` to it. |
+| Email fails with 401 / 403 (the logged message says which) | Domain not verified: `senderEmail` must be on the domain verified in Resend, and a domain-restricted key must allow it. Invalid key: wrong or revoked, or the `Zt_EmailApiKey` App Setting shows the literal `@Microsoft.KeyVault(...)` (secret missing from the vault while `enableEmail = true`). |
+| Email fails with 429 | Resend's daily cap (100 on the free tier). It resets the next day. |
 | `Get-ZtSecret: secret not found` | App Setting names must be `Zt_TenantId` etc. (underscores). |
 | `Get-MgUserMemberOf` denied (Leaver) | Add `Directory.Read.All` to the app and re-consent. |
 | Engine not loading in Function | Did you run `Copy-Engine.ps1` before publishing? `shared/` must contain the 4 modules + config.json. |
