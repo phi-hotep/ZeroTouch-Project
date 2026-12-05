@@ -48,6 +48,119 @@ Describe 'New-ZtUser' {
     }
 }
 
+Describe 'Remove-ZtUserLicense' {
+
+    BeforeEach {
+        Mock -ModuleName ZeroTouchOnboarding Write-ZtLog { }
+        Mock -ModuleName ZeroTouchOnboarding Get-MgSubscribedSku { New-TestSku }
+        Mock -ModuleName ZeroTouchOnboarding Set-MgUserLicense { }
+    }
+
+    It 'removes a SKU the user holds' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUserLicenseDetail { [pscustomobject]@{ SkuId = $SkuDev.Id; SkuPartNumber = $SkuDev.Name } }
+        (Remove-ZtUserLicense -UserId 'u1' -SkuPartNumber 'POWERAPPS_DEV' -Confirm:$false).Removed | Should -BeTrue
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserLicense -Times 1 -Exactly -ParameterFilter { @($RemoveLicenses) -contains $SkuDev.Id }
+    }
+
+    It 'skips a SKU the user does not hold' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUserLicenseDetail { }
+        (Remove-ZtUserLicense -UserId 'u1' -SkuPartNumber 'POWERAPPS_DEV' -Confirm:$false).Reason | Should -Be 'Not assigned'
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserLicense -Times 0 -Exactly
+    }
+
+    It 'simulates when the SKU is not in the tenant' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgSubscribedSku { }
+        (Remove-ZtUserLicense -UserId 'u1' -SkuPartNumber 'POWERAPPS_DEV' -Confirm:$false).Simulated | Should -BeTrue
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserLicense -Times 0 -Exactly
+    }
+}
+
+Describe 'Set-ZtUserProfile' {
+
+    BeforeEach {
+        Mock -ModuleName ZeroTouchOnboarding Write-ZtLog { }
+        Mock -ModuleName ZeroTouchOnboarding Update-MgUser { }
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUser { New-TestUser -Id 'u1' -Upn 'ada@contoso.test' -Department 'Engineering' -JobTitle 'Developer' }
+    }
+
+    It 'writes only the attributes that differ' {
+        $r = Set-ZtUserProfile -UserId 'u1' -Department 'Engineering' -JobTitle 'Lead' -Confirm:$false
+        $r.Updated | Should -Be @('JobTitle')
+        Should -Invoke -ModuleName ZeroTouchOnboarding Update-MgUser -Times 1 -Exactly -ParameterFilter { $JobTitle -eq 'Lead' -and -not $Department }
+    }
+
+    It 'never clears an attribute when the value is blank' {
+        (Set-ZtUserProfile -UserId 'u1' -Department 'Engineering' -JobTitle '' -Confirm:$false).Changed | Should -BeFalse
+        Should -Invoke -ModuleName ZeroTouchOnboarding Update-MgUser -Times 0 -Exactly
+    }
+
+    It 'does not write to a synced user (source of authority is AD)' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUser { New-TestUser -Id 'u1' -Upn 'ada@contoso.test' -Department 'Engineering' -Synced $true }
+        (Set-ZtUserProfile -UserId 'u1' -Department 'Sales' -Confirm:$false).Reason | Should -BeLike 'Synced account*'
+        Should -Invoke -ModuleName ZeroTouchOnboarding Update-MgUser -Times 0 -Exactly
+    }
+}
+
+Describe 'Set-ZtUserManager' {
+
+    BeforeEach {
+        Mock -ModuleName ZeroTouchOnboarding Write-ZtLog { }
+        Mock -ModuleName ZeroTouchOnboarding Set-MgUserManagerByRef { }
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUser { New-TestUser -Id 'u1' -Upn 'ada@contoso.test' } -ParameterFilter { $UserId -eq 'u1' }
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUser { New-TestUser -Id 'm1' -Upn 'boss@contoso.test' } -ParameterFilter { $UserId -in 'm1', 'boss@contoso.test' }
+    }
+
+    It 'sets the manager by object id, resolving a UPN' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUserManager { throw 'no manager' }
+        (Set-ZtUserManager -UserId 'u1' -ManagerId 'boss@contoso.test' -Confirm:$false).Changed | Should -BeTrue
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserManagerByRef -Times 1 -Exactly -ParameterFilter {
+            $UserId -eq 'u1' -and $BodyParameter['@odata.id'] -like '*/users/m1'
+        }
+    }
+
+    It 'skips an unchanged manager' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUserManager { [pscustomobject]@{ Id = 'm1' } }
+        (Set-ZtUserManager -UserId 'u1' -ManagerId 'm1' -Confirm:$false).Changed | Should -BeFalse
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserManagerByRef -Times 0 -Exactly
+    }
+
+    It 'does not write to a synced user' {
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUser { New-TestUser -Id 'u1' -Upn 'ada@contoso.test' -Synced $true } -ParameterFilter { $UserId -eq 'u1' }
+        Mock -ModuleName ZeroTouchOnboarding Get-MgUserManager { throw 'no manager' }
+        (Set-ZtUserManager -UserId 'u1' -ManagerId 'm1' -Confirm:$false).Changed | Should -BeFalse
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-MgUserManagerByRef -Times 0 -Exactly
+    }
+}
+
+Describe 'Invoke-ZtOnboarding (roster joiner)' {
+
+    BeforeEach {
+        Mock -ModuleName ZeroTouchOnboarding Write-ZtLog { }
+        Mock -ModuleName ZeroTouchOnboarding Connect-ZtGraph { }
+        Mock -ModuleName ZeroTouchOnboarding Get-ZtConfig { New-TestConfig | Add-Member -NotePropertyName senderEmail -NotePropertyValue 'onboarding@zt.example' -PassThru }
+        Mock -ModuleName ZeroTouchOnboarding New-ZtUser { [pscustomobject]@{ User = [pscustomobject]@{ Id = 'new-id' }; TempPassword = 'x'; Created = $true } }
+        Mock -ModuleName ZeroTouchOnboarding Set-ZtUserLicense { [pscustomobject]@{ Assigned = $true; Simulated = $false; Reason = 'Assigned' } }
+        Mock -ModuleName ZeroTouchOnboarding Add-ZtUserToGroups { }
+        Mock -ModuleName ZeroTouchOnboarding Set-ZtUserManager { [pscustomobject]@{ Action = 'Manager'; Changed = $true; Reason = 'Updated' } }
+        Mock -ModuleName ZeroTouchOnboarding Send-ZtWelcomeEmail { }
+    }
+
+    It 'skips the welcome email without a personal email, and sets the manager' {
+        $hire = [pscustomobject]@{ FirstName = 'Ada'; LastName = 'Byron'; Department = 'Engineering'; EmployeeId = 'E1'; ManagerId = 'm1' }
+        $r = Invoke-ZtOnboarding -Hire $hire -Confirm:$false
+        $r.Email.Reason | Should -Be 'No personal email'
+        Should -Invoke -ModuleName ZeroTouchOnboarding Send-ZtWelcomeEmail -Times 0 -Exactly
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-ZtUserManager -Times 1 -Exactly -ParameterFilter { $UserId -eq 'new-id' -and $ManagerId -eq 'm1' }
+    }
+
+    It 'still sends the welcome email when a personal email is given (single-user form)' {
+        $hire = [pscustomobject]@{ FirstName = 'Ada'; LastName = 'Byron'; Department = 'Engineering'; EmployeeId = 'E1'; PersonalEmail = 'ada@example.com' }
+        Invoke-ZtOnboarding -Hire $hire -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName ZeroTouchOnboarding Send-ZtWelcomeEmail -Times 1 -Exactly
+        Should -Invoke -ModuleName ZeroTouchOnboarding Set-ZtUserManager -Times 0 -Exactly
+    }
+}
+
 Describe 'Send-ZtWelcomeEmail' {
 
     BeforeEach {

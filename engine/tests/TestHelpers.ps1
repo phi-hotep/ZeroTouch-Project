@@ -33,7 +33,7 @@ $script:GraphWriteCommands = @(
     'Set-MgUserManagerByRef', 'Remove-MgUserManagerByRef', 'Invoke-MgGraphRequest', 'Connect-MgGraph'
 )
 foreach ($name in $script:GraphWriteCommands) {
-    $body = "[CmdletBinding()] param(`$UserId, `$EmployeeId, `$EmployeeType, [Parameter(ValueFromRemainingArguments)]`$Rest) throw 'Graph WRITE call reached: $name'"
+    $body = "[CmdletBinding()] param(`$UserId, `$EmployeeId, `$EmployeeType, `$Department, `$JobTitle, `$AccountEnabled, `$GroupId, `$DirectoryObjectId, `$BodyParameter, `$AddLicenses, `$RemoveLicenses, [Parameter(ValueFromRemainingArguments)]`$Rest) throw 'Graph WRITE call reached: $name'"
     Set-Item -Path "function:global:$name" -Value ([scriptblock]::Create($body))
 }
 
