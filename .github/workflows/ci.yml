@@ -1,11 +1,14 @@
 name: ZeroTouch CI
 
+# PR gate: these two jobs are the required checks on master.
+# Deploys live in infra.yml, api.yml and web.yml.
+
 on:
   push:
     branches: [master]
   pull_request:
     branches: [master]
-  workflow_dispatch:   # adds a "Run workflow" button for manual redeploys
+  workflow_dispatch:
 
 jobs:
   flutter:
@@ -15,7 +18,7 @@ jobs:
       run:
         working-directory: flutter-intake
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -30,7 +33,7 @@ jobs:
     name: PowerShell — PSScriptAnalyzer
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install PSScriptAnalyzer
         shell: pwsh
         run: Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
@@ -49,32 +52,3 @@ jobs:
             Write-Error "PSScriptAnalyzer found errors."
             exit 1
           }
-
-  deploy-web:
-    name: Deploy web → Cloudflare Pages
-    needs: flutter                              # only ship if the web tests pass
-    if: github.event_name != 'pull_request'     # deploy on push-to-master + manual, never on PRs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          # Pinned to the local dev version: an unpinned 'stable' broke CI when 3.50 shipped
-          # (material.dart deprecated in favour of package:material_ui). Bump deliberately.
-          flutter-version: 3.41.6
-      - name: Build web (dart-define flags baked in from secrets)
-        working-directory: flutter-intake
-        run: |
-          flutter pub get
-          flutter build web --release \
-            --dart-define=FUNCTION_URL=${{ secrets.FUNCTION_URL }} \
-            --dart-define=FUNCTION_KEY=${{ secrets.FUNCTION_KEY }}
-      - name: Verify Function URL is baked in (guard against a dropped flag)
-        run: grep -q "azurewebsites.net" flutter-intake/build/web/main.dart.js
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy flutter-intake/build/web --project-name=zerotouch --branch=master
