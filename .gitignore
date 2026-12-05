@@ -7,6 +7,12 @@
 # Populated at deploy time from engine/ — not source of truth
 azure-function/shared/*.psm1
 azure-function/shared/config.json
+# Graph modules bundled into the package by scripts/Copy-Engine.ps1 (Flex has no managed dependencies)
+azure-function/Modules/
+
+# ── Infra: your filled-in Bicep parameters (copy from main.sample.bicepparam) ──
+infra/main.bicepparam
+infra/*.json
 
 # ── PowerShell runtime artifacts ─────────────────────────────────────────────
 **/logs/

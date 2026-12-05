@@ -5,7 +5,7 @@
     offboarding modules depend on THIS — not on each other. Single source of truth for:
 
         Write-ZtLog        timestamped console + best-effort file logging
-        Get-ZtConfig       loads config.json (cached)
+        Get-ZtConfig       loads config from ZT_CONFIG_JSON or config.json (cached)
         Get-ZtSecret       vault-first / env-var fallback secret resolution
         Connect-ZtGraph    app-only Microsoft Graph connection (idempotent)
         New-ZtPassword     complex temp password generator
@@ -123,17 +123,36 @@ function Write-ZtLog {
 
 function Get-ZtConfig {
     <#
-        Loads config.json (gitignored) from beside this module, and caches it.
-        Throws a helpful error if missing. Pass -Force to bypass the cache.
+        Loads the engine config and caches it. Sources, in priority order:
+          1. $env:ZT_CONFIG_JSON   the whole config as a JSON string. In Azure this is an
+                                   App Setting fed by a Bicep parameter (infra/), so the
+                                   deployed config is declared, not copied by hand.
+          2. config.json           (gitignored) beside this module. Local runs and
+                                   'func start' use this.
+        The env var wins on purpose: azure-function/.funcignore keeps shared/config.json
+        out of the deploy package, but even if a stale copy slipped in, Azure would still
+        run on the Bicep-declared config. Throws a helpful error if neither source exists.
+        Pass -Force to bypass the cache.
     #>
     param([switch]$Force)
 
     if ($script:ZtConfigCache -and -not $Force) { return $script:ZtConfigCache }
 
+    if ($env:ZT_CONFIG_JSON) {
+        try {
+            $script:ZtConfigCache = $env:ZT_CONFIG_JSON | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            throw "ZT_CONFIG_JSON is set but is not valid JSON: $($_.Exception.Message)"
+        }
+        return $script:ZtConfigCache
+    }
+
     $path = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path $path)) {
-        throw "config.json not found next to ZeroTouch.Common.psm1 ($PSScriptRoot). " +
-              "Copy config.sample.json to config.json and fill it in."
+        throw "No config found: ZT_CONFIG_JSON is not set and config.json is not next to " +
+              "ZeroTouch.Common.psm1 ($PSScriptRoot). Locally: copy config.sample.json to " +
+              "config.json and fill it in. In Azure: set the ztConfigJson Bicep parameter."
     }
     $script:ZtConfigCache = Get-Content $path -Raw | ConvertFrom-Json
     return $script:ZtConfigCache

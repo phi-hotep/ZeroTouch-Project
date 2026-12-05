@@ -1,8 +1,5 @@
 {
   "version": "2.0",
-  "managedDependency": {
-    "enabled": true
-  },
   "extensionBundle": {
     "id": "Microsoft.Azure.Functions.ExtensionBundle",
     "version": "[4.*, 5.0.0)"
@@ -11,9 +8,10 @@
     "applicationInsights": {
       "samplingSettings": {
         "isEnabled": true,
+        "maxTelemetryItemsPerSecond": 5,
         "excludedTypes": "Request"
       }
     }
   },
-  "functionTimeout": "00:05:00"
+  "functionTimeout": "00:10:00"
 }

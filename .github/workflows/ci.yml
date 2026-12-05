@@ -19,6 +19,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned to the local dev version: an unpinned 'stable' broke CI when 3.50 shipped
+          # (material.dart deprecated in favour of package:material_ui). Bump deliberately.
+          flutter-version: 3.41.6
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -57,6 +60,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned to the local dev version: an unpinned 'stable' broke CI when 3.50 shipped
+          # (material.dart deprecated in favour of package:material_ui). Bump deliberately.
+          flutter-version: 3.41.6
       - name: Build web (dart-define flags baked in from secrets)
         working-directory: flutter-intake
         run: |
