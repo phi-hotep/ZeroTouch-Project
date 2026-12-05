@@ -5,18 +5,26 @@
     actions plus a future-dated Leaver. Prints the HTTP status and JSON body of each.
 
     Local:
-        ./scripts/Test-Endpoint.ps1 -BaseUrl http://localhost:7071/api/LifecycleHttp
+        ./scripts/Test-Endpoint.ps1 -BaseUrl http://localhost:7071/api/LifecycleHttp `
+            -TestDomain <yourtenant>.onmicrosoft.com
 
     Deployed:
         ./scripts/Test-Endpoint.ps1 `
-            -BaseUrl https://func-zerotouch.azurewebsites.net/api/LifecycleHttp `
-            -FunctionKey <key>
+            -BaseUrl https://<function-app>.azurewebsites.net/api/LifecycleHttp `
+            -FunctionKey <key> -TestDomain <yourtenant>.onmicrosoft.com
+
+    -TestDomain must be the upnDomain from your config. The Mover and Leaver cases target
+    the user the Joiner case just created.
+
+    Each case asserts its expected HTTP status (and ok = true for 2xx). The script exits
+    1 if any case fails, so it can gate a deploy. Note: it runs a REAL Joiner + Leaver
+    against the tenant. The test user is left disabled, never deleted (by design).
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$BaseUrl,
     [string]$FunctionKey,
-    [string]$TestDomain = 'phihotepoutlook.onmicrosoft.com'
+    [Parameter(Mandatory)][string]$TestDomain
 )
 
 Set-StrictMode -Version Latest
@@ -24,23 +32,45 @@ Set-StrictMode -Version Latest
 $headers = @{ 'Content-Type' = 'application/json' }
 if ($FunctionKey) { $headers['x-functions-key'] = $FunctionKey }
 
+$script:failures = 0
+
 function Invoke-Case {
-    param([string]$Name, [hashtable]$Body)
+    param([string]$Name, [hashtable]$Body, [int]$ExpectedStatus)
     Write-Host "`n--- $Name ---" -ForegroundColor Cyan
     try {
         $resp = Invoke-WebRequest -Uri $BaseUrl -Method Post -Headers $headers `
             -Body ($Body | ConvertTo-Json) -SkipHttpErrorCheck
         Write-Host "HTTP $($resp.StatusCode)" -ForegroundColor Yellow
         Write-Host $resp.Content
+
+        $problem = $null
+        if ($resp.StatusCode -ne $ExpectedStatus) {
+            $problem = "expected HTTP $ExpectedStatus, got $($resp.StatusCode)"
+        }
+        elseif ($ExpectedStatus -lt 300) {
+            $json = $null
+            try { $json = $resp.Content | ConvertFrom-Json -ErrorAction Stop } catch { $json = $null }
+            if (-not $json -or -not $json.PSObject.Properties['ok'] -or $json.ok -ne $true) {
+                $problem = 'response body does not have ok = true'
+            }
+        }
+
+        if ($problem) {
+            $script:failures++
+            Write-Host "FAIL: $problem" -ForegroundColor Red
+        } else {
+            Write-Host 'PASS' -ForegroundColor Green
+        }
     }
     catch {
-        Write-Host "Request failed: $($_.Exception.Message)" -ForegroundColor Red
+        $script:failures++
+        Write-Host "FAIL: request failed: $($_.Exception.Message)" -ForegroundColor Red
     }
 }
 
 $stamp = Get-Date -Format 'HHmmss'
 
-Invoke-Case 'Joiner' @{
+Invoke-Case 'Joiner' -ExpectedStatus 200 -Body @{
     action        = 'Joiner'
     firstName     = 'Ada'
     lastName      = "Test$stamp"
@@ -49,25 +79,29 @@ Invoke-Case 'Joiner' @{
     personalEmail = 'ada@example.com'
 }
 
-Invoke-Case 'Mover' @{
+Invoke-Case 'Mover' -ExpectedStatus 200 -Body @{
     action        = 'Mover'
     identity      = "ada.test$stamp@$TestDomain"
     newDepartment = 'Sales'
 }
 
-Invoke-Case 'Leaver (immediate)' @{
+Invoke-Case 'Leaver (immediate)' -ExpectedStatus 200 -Body @{
     action   = 'Leaver'
     identity = "ada.test$stamp@$TestDomain"
 }
 
-Invoke-Case 'Leaver (future — should return scheduled:true, no change)' @{
+Invoke-Case 'Leaver (future, should return scheduled:true, no change)' -ExpectedStatus 202 -Body @{
     action   = 'Leaver'
     identity = "someone@$TestDomain"
     lastDay  = (Get-Date).AddDays(30).ToString('yyyy-MM-dd')
 }
 
-Invoke-Case 'Invalid action (should return 400)' @{
+Invoke-Case 'Invalid action (should return 400)' -ExpectedStatus 400 -Body @{
     action = 'Bogus'
 }
 
-Write-Host "`nDone." -ForegroundColor Green
+if ($script:failures) {
+    Write-Host "`n$($script:failures) case(s) FAILED." -ForegroundColor Red
+    exit 1
+}
+Write-Host "`nAll cases passed." -ForegroundColor Green
