@@ -1,0 +1,259 @@
+# ZeroTouch v2: Execution Plan
+
+**Goal:** turn ZeroTouch from a single-user demo into a deployable identity lifecycle product that shows dev and ops skills (IaC, CI/CD, security, scope discipline).
+
+**Timeline:** 7 working days, no buffer. See "Cut order" if the schedule slips.
+
+**How to use this file (for humans and Claude Code):** work one day at a time, in order. Each task has acceptance criteria. A task is done only when its criteria pass. Anything listed under "Later versions" is out of scope for v2.
+
+---
+
+## 0. Starting point: what already exists
+
+v2 builds on the current codebase. It does not rewrite it.
+
+| Existing piece | How v2 uses it |
+|---|---|
+| `engine/` modules (Common, Onboarding, Offboarding, Lifecycle router) | Apply runs each plan row through `Invoke-ZtLifecycle`. No new write paths to Graph. |
+| Idempotent stage functions | Make apply safe to re-run after a partial failure |
+| `-WhatIf` dry run on Mover/Leaver | Kept for single-user flows. Roster sync gets its own plan step, because Joiner has no dry run today and the plan needs a diff, not just a simulation. |
+| `Invoke-ZtOffboarding` (snapshot, lock out, reclaim, strip, tombstone, report; no hard delete) | Every roster leaver goes through it unchanged |
+| `Invoke-ZtMove` with `removeStaleAccess` | Roster movers call it with `removeStaleAccess = true` (desired state) |
+| `Get-ZtSecret` (vault first, `Zt_*` env var fallback) | Unchanged. In Azure, `Zt_*` App Settings become Key Vault references. |
+| `engine/config.json` (gitignored) | Extended with department rules. Needs a delivery mechanism in Azure (Day 1). |
+| `Watch-Lifecycle.ps1` (action-per-row CSV watcher) | Kept as a separate trigger. Roster sync is a different model (full roster, diffed), documented side by side. |
+| `scripts/Deploy-Azure.ps1` (imperative `az` deploy) | Replaced by Bicep + CI. Kept until Bicep is proven, then removed. |
+| `.github/workflows/ci.yml` (Flutter + PSScriptAnalyzer) | Extended, not replaced |
+| `scripts/Copy-Engine.ps1` | Must run in CI before every Function deploy |
+| No Pester suite | v2 adds the first one, focused on the plan engine |
+
+---
+
+## 1. Guiding principles
+
+1. **Plan before apply.** Nothing writes to the tenant without a preview. Apply always recomputes the plan first.
+2. **Desired state.** HR declares who should exist (full roster). ZeroTouch converges Entra toward it.
+3. **Respect source of authority.** Cloud-only users are fully managed. Users synced from on-prem AD only get cloud-side actions.
+4. **Serverless, pay-per-use.** No resource that costs money while idle.
+5. **Tenant-agnostic.** Every tenant-specific value lives in parameters or config, never in code.
+
+---
+
+## 2. Contracts
+
+### 2.1 CSV roster (v2)
+
+| Column | Required | Notes |
+|---|---|---|
+| `employeeId` | Yes | Stable match key. Never match on name or UPN. |
+| `givenName` | Yes | |
+| `surname` | Yes | |
+| `department` | Yes | Must exist in the `departments` section of config |
+| `jobTitle` | No | |
+| `usageLocation` | Yes | ISO country code, needed for license assignment |
+| `managerEmployeeId` | No | Resolved to an Entra user |
+| `startDate` | No | ISO date |
+
+- Members only. A `userType` other than `Member` is rejected with a clear message.
+- The file is the **full roster**, not a list of changes.
+- Template lives in `samples/employees-template.csv`.
+
+### 2.2 Managed scope
+
+A user is managed by ZeroTouch only if **both** are true:
+- `employeeId` is set
+- `employeeType = "ZeroTouch"`
+
+Users outside this scope (admins, service accounts, shared mailboxes, rooms, guests) are never planned for, never modified, and never reported as leavers.
+
+### 2.3 Plan actions
+
+| In CSV | In Entra (managed) | Action |
+|---|---|---|
+| Yes | No | `Join` |
+| Yes | Yes, attributes differ | `Move` |
+| No | Yes | `Leave` |
+| Yes | Yes, identical | `NoChange` |
+| Invalid row | n/a | `Error` |
+
+Each plan row includes: `employeeId`, `action`, computed `userPrincipalName`, `groupsToAdd`, `groupsToRemove`, `licensesToAdd`, `licensesToRemove`, `manager`, `isSynced`, `issues[]`.
+
+Plan summary includes: counts per action, license seat check per SKU (needed vs available), and `guardrailTriggered` (bool).
+
+### 2.4 API
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /bulk-import?mode=plan` | Read-only. Returns the plan. |
+| `POST /bulk-import?mode=apply` | Recomputes the plan, refuses if blocking errors exist or if the guardrail is triggered without `confirmMassLeave=true`, then executes. Returns per-row results. |
+
+- New HTTP trigger alongside `LifecycleHttp`, sharing the same engine modules.
+- JSON keys stay camelCase on the wire, like the existing contract.
+
+### 2.5 Config: department rules
+
+Extend `engine/config.json` (and `config.sample.json`) with a `departments` section: department to groups, license SKUs and naming convention. Read through `Get-ZtConfig`, never hardcoded.
+
+### 2.6 New engine functions
+
+New module `engine/ZeroTouchRoster.psm1`, depending on `ZeroTouch.Common` only, consistent with the one-way dependency direction:
+- `Get-ZtProvisioningPlan`: read-only diff and validation
+- `Invoke-ZtProvisioningPlan`: recomputes the plan, then routes each row through `Invoke-ZtLifecycle`
+
+The router module stays the single front door for writes.
+
+---
+
+## 3. Day-by-day
+
+### Day 1: Infrastructure as code (Bicep)
+
+- [x] Check the Function App PowerShell runtime version (7.4 support ended Nov 10, 2026). Parameterize the version in Bicep.
+- [x] Inventory current resources and everything `scripts/Deploy-Azure.ps1` creates or configures (Function App, storage, app settings, CORS).
+- [x] Bicep modules: Function App (**Flex Consumption**, always-ready = 0), Storage, Key Vault, App Insights + Log Analytics.
+- [x] Set `functionTimeout` in `host.json` explicitly, sized for the apply cap (Day 4).
+- [x] App Insights daily ingestion cap + sampling.
+- [x] Budget alert (about CA$5/month, notifications at 50% and 100%).
+- [x] The four secrets in Key Vault; `Zt_*` App Settings as Key Vault references (`Get-ZtSecret` unchanged). Function App gets a managed identity with read access to the vault.
+- [x] **Config delivery:** `config.json` is gitignored, so decide how it reaches Azure. Recommended: a `ZT_CONFIG_JSON` App Setting (or a blob) that `Get-ZtConfig` reads when no local file exists. Bicep parameters feed it.
+- [x] Add the `departments` section to `config.sample.json`.
+- [x] Deploy to a new resource group. Keep `Deploy-Azure.ps1` until this works, then remove it.
+
+**Acceptance:** `az deployment group create` from a clean resource group succeeds; `scripts/Test-Endpoint.ps1` passes against the new Function; no tenant-specific literal remains in code (grep check).
+
+**Fallback:** if Flex Consumption blocks for more than half a day, keep the current plan in Bicep and move the Flex migration to v2.1.
+
+**Day 1 outcome (2026-12-04): done, all three acceptance checks passed.** Flex Consumption worked first time, so the fallback wasn't needed.
+- Runtime: PowerShell **7.6** on Flex, the platform default, end of life Nov 2028. The old `func-zerotouch` was already on 7.6, upgraded by hand at some point.
+- Graph modules are bundled (pinned 2.41.2) because Flex has no managed dependencies.
+- On Flex the per-function key list is empty, so the API is called with the **host** `default` key. Day 2's `FUNCTION_KEY` secret must be that key.
+- Found for Day 4: right after a write, Graph `memberOf` lags by seconds. A Leaver that runs right after a Joiner/Mover can see no groups and strip nothing, and `-ErrorAction SilentlyContinue` hides any read failure. A re-run strips correctly. Roster leavers are usually long-standing users, but the scenario test (and any retry logic) must allow for this.
+- The test tenant has no license SKUs, so the license stage simulates. This is a tenant matter, not infrastructure.
+
+### Day 2: CI/CD (GitHub Actions)
+
+- [ ] OIDC federated credential GitHub to Azure (manual setup, documented in DEPLOYMENT.md). No Azure secrets in GitHub.
+- [ ] Keep `ci.yml` (Flutter + PSScriptAnalyzer) as the PR gate; add Pester to it once the suite exists (Day 3).
+- [ ] `infra.yml`: Bicep lint + `what-if` on PR, deploy on merge to `master`.
+- [ ] `api.yml`: run `scripts/Copy-Engine.ps1`, then deploy the Function (never deploy a stale `shared/`).
+- [ ] `web.yml`: build with `FUNCTION_URL`/`FUNCTION_KEY` from GitHub secrets via `--dart-define`, `wrangler pages deploy`, then **automated Cloudflare cache purge**.
+- [ ] Branch protection on `master`: PR required, checks must pass.
+
+**Acceptance:** a merged PR deploys infra, API and web with zero portal clicks; the custom domain serves the new build without manual cache purge.
+
+### Day 3: Plan engine (read-only)
+
+- [ ] CSV template in `samples/`.
+- [ ] `New-ZtUser` sets `employeeId` + `employeeType = "ZeroTouch"`; the existing single-user Joiner form gains an `employeeId` field (Dart model, `toJson`, `run.ps1`, router mapping).
+- [ ] **One-time adoption script:** tag users already created by ZeroTouch with `employeeId` + `employeeType = "ZeroTouch"` so the first roster sync does not see them as leavers. Defaults to dry run, like Mover/Leaver.
+- [ ] `engine/ZeroTouchRoster.psm1` + `Copy-Engine.ps1` updated to include it.
+- [ ] `Get-ZtProvisioningPlan`:
+  - [ ] Server-side validation: required fields, duplicates within the file, unknown departments, unsupported `userType`
+  - [ ] Roster diff on `employeeId` within managed scope
+  - [ ] Mover detection (department, title, manager) mapped to group/license changes via the `departments` config
+  - [ ] Synced users (`onPremisesSyncEnabled = true`): cloud-side actions only; identity changes flagged "Must be done in AD"
+  - [ ] Hybrid tenant warning for new joiners
+  - [ ] License seat check via `subscribedSkus` (when no SKU is configured, report it as simulated, matching the engine's free-tier behavior)
+  - [ ] Guardrail: more than 10% of managed users leaving sets `guardrailTriggered = true`
+- [ ] New HTTP trigger: `POST /bulk-import?mode=plan`.
+- [ ] First Pester suite in `engine/tests/`, with mocked Graph calls for every action type, the guardrail, synced users, out-of-scope users and validation errors. Wire it into `ci.yml`.
+
+**Acceptance:** plan endpoint makes zero write calls to Graph (verified by tests); Pester suite green in CI.
+
+### Day 4: Apply engine + UI
+
+**`Invoke-ZtProvisioningPlan`**
+- [ ] `mode=apply` recomputes the plan before executing.
+- [ ] Each row goes through `Invoke-ZtLifecycle` (existing, idempotent stage functions). No new write code.
+  - Join: `Invoke-ZtOnboarding`
+  - Move: `Invoke-ZtMove` with `removeStaleAccess = true`
+  - Leave: `Invoke-ZtOffboarding` (existing pipeline, no hard delete)
+- [ ] Forward `-WhatIf:$isWhatIf` and `-Confirm:$false` explicitly (they don't cascade).
+- [ ] One failed row never aborts the run: catch, record, continue.
+- [ ] Cap: **50 actions per run** (actions, not roster rows). Measure real per-row timing on Day 4 and adjust the cap against the **~230 s HTTP response limit** of the Azure front end. That limit applies on every plan, whatever `functionTimeout` says (set to 10 min on Day 1). Above the cap, refuse with a clear message.
+- [ ] Handle 429 with `Retry-After` in any Graph call the rows hit.
+- [ ] Per-row results + SendGrid summary to HR/IT.
+
+> **Why not `$batch` in v2:** the engine's stage functions make one call per user per stage. Reusing them gets correctness and idempotency for free; rewriting them for `$batch` would take days. Batching moves to v2.1 together with async processing.
+
+**Flutter**
+- [ ] Upload, then plan view: leavers section in red at the top, color-coded rows, summary line (e.g. "2 joiners · 1 mover · 0 leavers · 40 unchanged"), license warnings.
+- [ ] Apply disabled while blocking errors exist; explicit confirmation dialog when the guardrail is triggered.
+- [ ] Results screen + downloadable CSV report.
+
+**Acceptance:** scenario test passes: roster of 40, then +2 joiners, 1 mover, 1 leaver; the leaver goes through the full offboarding pipeline and is not deleted; re-running the same apply changes nothing; a file that would remove more than 10% is blocked until confirmed.
+
+### Day 5: Portability proof + docs
+
+- [ ] End-to-end test of the Day 4 scenario on the live deployment.
+- [ ] **Deploy to a second test tenant** from scratch using only the README.
+- [ ] README sections:
+  - [ ] Architecture diagram
+  - [ ] Why not Entra bulk create? (comparison table)
+  - [ ] Supported identities (cloud / synced / guest / excluded)
+  - [ ] Deploy in your own tenant
+  - [ ] Cost table + what was deliberately excluded
+  - [ ] Roadmap
+
+**Acceptance:** someone else could deploy ZeroTouch to their tenant by following the README alone.
+
+### Day 6: Public demo mode
+
+- [ ] Plan endpoint public (read-only).
+- [ ] Apply requires an **access code** stored in Key Vault and validated server-side.
+- [ ] Demo limits enforced server-side: 10 actions, `demo-` prefix, `employeeType = "ZeroTouchDemo"`, no license assignment.
+- [ ] Nightly **cleanup timer function** removing demo users. This is the **only** hard-delete path in the project: it filters on `demo-` prefix AND `employeeType = "ZeroTouchDemo"`, lives in its own function, and is documented in `docs/OFFBOARDING.md` as a deliberate exception.
+- [ ] Cloudflare Turnstile on upload.
+
+**Acceptance:** without the access code, apply is refused; demo users disappear after the nightly run.
+
+### Day 7: Show it
+
+- [ ] 60-second demo video: CSV with errors, plan flags them + license warning, fix, apply, users visible in Entra.
+- [ ] LinkedIn post + profile project update.
+- [ ] DEPLOYMENT.md: function key in compiled JS remains a known limitation, fixed in v2.1.
+
+---
+
+## 4. Cut order (if the schedule slips)
+
+1. Demo mode (Day 6). The video covers it.
+2. Second-tenant deployment test (keep the README section, mark it "tested on 1 tenant").
+3. Flex Consumption migration.
+
+**Never cut:** plan engine, Bicep, CI/CD, leaver guardrail.
+
+---
+
+## 5. Definition of done (v2)
+
+- [ ] `git push` deploys infra + API + web with no portal clicks.
+- [ ] A roster upload produces an accurate plan, and apply converges Entra to it.
+- [ ] Leavers are soft-disabled and protected against mass offboarding.
+- [ ] Another person can deploy it to their own tenant from the README.
+
+---
+
+## 6. Later versions (out of scope for v2)
+
+### v2.1: Hardening
+| Item | Reason deferred |
+|---|---|
+| Terraform for Entra app registration, Graph app roles, GitHub OIDC, Cloudflare | Bicep already covers IaC; Terraform adds the multi-provider story |
+| Easy Auth + MSAL replacing the function key | Highest risk of eating several days |
+| Managed identity for Graph (replaces the client secret behind `Get-ZtSecret`) | Pairs with Easy Auth; v2 already gives the Function a managed identity for Key Vault |
+| Async processing (Blob + Storage Queue + status endpoint) | Removes the 50-action cap |
+| Graph `$batch` in the stage functions | Performance; needs a refactor of the engine |
+| Scheduled leavers: `lastDay` column + timer function | The engine already returns 202 for future-dated leavers but nothing processes them yet |
+| Separate dev/prod environments with approval gates | Not needed for the demo |
+| Guest invitations (`userType`, sponsor, end date) | Different lifecycle from the HR roster |
+| Observability: custom events, KQL workbook, failure-rate alert | v2 ships with basic App Insights |
+| PowerShell 7.6 once GA | One-line Bicep parameter change |
+
+### v3: Product
+| Item | Note |
+|---|---|
+| Hybrid support via Entra API-driven inbound provisioning (`/bulkUpload`) | Needs Entra ID P1 (included in Business Premium) + provisioning agent on a Windows Server |
+| HR system connectors (e.g. BambooHR API) | Scheduled sync instead of CSV upload |
+| Multi-tenant SaaS | Multi-tenant app registration, consent flows, publisher verification |
+| Approval workflow | e.g. manager approves leavers before apply |
