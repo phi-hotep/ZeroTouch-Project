@@ -246,6 +246,7 @@ The router module stays the single front door for writes.
 | Graph `$batch` in the stage functions | Performance; needs a refactor of the engine |
 | Scheduled leavers: `lastDay` column + timer function | The engine already returns 202 for future-dated leavers but nothing processes them yet |
 | Separate dev/prod environments with approval gates | Not needed for the demo |
+| Separate, lower-privilege OIDC identity for PR what-if | v2 uses one deploy identity (Contributor on the RG) for both what-if and deploy, so anyone with write access could run arbitrary Azure commands from a PR. Fine while the owner is the only writer |
 | Guest invitations (`userType`, sponsor, end date) | Different lifecycle from the HR roster |
 | Observability: custom events, KQL workbook, failure-rate alert | v2 ships with basic App Insights |
 | PowerShell 7.6 once GA | One-line Bicep parameter change |

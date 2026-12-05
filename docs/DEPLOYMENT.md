@@ -17,6 +17,7 @@ the trailing backtick with a backslash (`\`).
 | 5 — Flutter | Connect the web form through CORS |
 | 6 — SendGrid | Send the welcome email |
 | 7 — Host (optional) | Publish the Flutter web build |
+| 8 — CI/CD | Merging to `master` deploys infra, API and web (GitHub Actions) |
 
 ---
 
@@ -260,11 +261,14 @@ Deploy `build/web` to Cloudflare Pages, Firebase Hosting, Azure Static Web Apps,
 or GitHub Pages. **After hosting, re-run the CORS command with your public URL**,
 or the browser will block the calls.
 
-### Redeploy checklist (Cloudflare Pages)
+### Redeploy checklist (Cloudflare Pages, manual)
 
-`FUNCTION_URL` / `FUNCTION_KEY` are compiled into `main.dart.js` at build time.
-There is **no CI/CD build+deploy for the web app** — it is fully manual, so every
-redeploy must repeat the `--dart-define` flags or the shipped JS ends up with an
+Normally you don't need this: once Phase 8 is set up, `web.yml` does all of it
+on every merge (build, deploy, cache purge, verification). Keep it for a manual
+deploy outside CI.
+
+`FUNCTION_URL` / `FUNCTION_KEY` are compiled into `main.dart.js` at build time,
+so every manual redeploy must repeat the `--dart-define` flags or the shipped JS ends up with an
 empty Function URL and the form fails at submit time with
 `Bad state: FUNCTION_URL is not set`. The steps, in order:
 
@@ -295,6 +299,163 @@ empty Function URL and the form fails at submit time with
    the deployed bytes are correct with
    `curl -s https://<your-domain>/main.dart.js | Select-String azurewebsites.net`
    and check DevTools → Application → Service Workers is empty for the origin.
+
+---
+
+## Phase 8: CI/CD (GitHub Actions)
+
+Once this phase is done, a merged PR deploys everything with no portal clicks:
+
+| Workflow | On a PR to `master` | On merge to `master` (or "Run workflow") | Runs when these change |
+|---|---|---|---|
+| `ci.yml` | Flutter analyze + test, PSScriptAnalyzer (required checks) | same | everything |
+| `infra.yml` | Bicep lint + what-if (summary, values hidden) | Bicep lint + deploy | `infra/**` |
+| `api.yml` | nothing | `Copy-Engine.ps1`, publish, smoke test | `engine/**`, `azure-function/**`, `scripts/Copy-Engine.ps1` |
+| `web.yml` | nothing | build, Pages deploy, cache purge, verify | `flutter-intake/**` |
+
+Each workflow also runs when its own file changes. `infra.yml` and `api.yml`
+share a concurrency group, so two Azure deploys never overlap.
+
+**Azure login is OIDC.** GitHub Actions gets a short-lived token from Entra ID
+through a federated credential: there is no Azure password or client secret in
+GitHub. The three ids below (client, tenant, subscription) are identifiers, not
+credentials. They are stored as secrets only so they stay masked in this public
+repo's logs.
+
+### 8.1 Deploy identity (once)
+
+Run in PowerShell, signed in with `az login --tenant <your upnDomain>`. Creating
+the app registration writes to your Entra tenant.
+
+```powershell
+$rg   = 'rg-zerotouch-v2'
+$repo = 'phi-hotep/ZeroTouch-Project'      # owner/name of your GitHub repo
+
+# 1. App registration + service principal (no secret is ever created for it)
+$appId = az ad app create --display-name 'gh-zerotouch-deploy' --query appId -o tsv
+$spId  = az ad sp create --id $appId --query id -o tsv
+
+# 2. Federated credentials: PRs (what-if) and the 'production' environment (deploys)
+$creds = @(
+  @{ name = 'gh-pull-request'; subject = "repo:${repo}:pull_request" }
+  @{ name = 'gh-production';   subject = "repo:${repo}:environment:production" }
+)
+foreach ($c in $creds) {
+  $file = Join-Path ([IO.Path]::GetTempPath()) "$($c.name).json"
+  @{ name = $c.name; issuer = 'https://token.actions.githubusercontent.com'
+     subject = $c.subject; audiences = @('api://AzureADTokenExchange') } |
+    ConvertTo-Json | Set-Content $file
+  az ad app federated-credential create --id $appId --parameters $file
+}
+
+# 3. Roles, scoped to the resource group only
+$scope = az group show -n $rg --query id -o tsv
+az role assignment create --assignee-object-id $spId --assignee-principal-type ServicePrincipal `
+  --role Contributor --scope $scope
+
+# Bicep creates role assignments (storage + Key Vault roles), which Contributor can't.
+# Grant 'Role Based Access Control Administrator', constrained to exactly those 5 roles:
+# Storage Blob Data Owner, Storage Queue Data Contributor, Storage Table Data Contributor,
+# Key Vault Secrets User, Key Vault Secrets Officer.
+$roles = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3, 4633458b-17de-408a-b874-0445c86b69e6, b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
+$condition = "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$roles})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$roles}))"
+az role assignment create --assignee-object-id $spId --assignee-principal-type ServicePrincipal `
+  --role 'Role Based Access Control Administrator' --scope $scope `
+  --condition $condition --condition-version 2.0
+
+# 4. Values for the GitHub secrets (8.3)
+"AZURE_CLIENT_ID       = $appId"
+"AZURE_TENANT_ID       = $(az account show --query tenantId -o tsv)"
+"AZURE_SUBSCRIPTION_ID = $(az account show --query id -o tsv)"
+```
+
+The identity can't touch anything outside `rg-zerotouch-v2`, and can't grant
+itself or anyone else Owner.
+
+### 8.2 GitHub environment `production` (once)
+
+Repo **Settings > Environments > New environment** named `production`. Under
+**Deployment branches and tags**, choose **Selected branches and tags** and add
+`master`. All three deploy jobs run in this environment, and the Azure
+federated credential trusts only this environment (plus PRs for what-if), so
+a workflow on any other branch can't deploy.
+
+### 8.3 Secrets and variables (once)
+
+Repo **Settings > Secrets and variables > Actions**.
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `AZURE_CLIENT_ID` | from 8.1 |
+| Secret | `AZURE_TENANT_ID` | from 8.1 |
+| Secret | `AZURE_SUBSCRIPTION_ID` | from 8.1 |
+| Secret | `ZT_CONFIG_JSON` | `engine/config.json` as one line (command below) |
+| Secret | `FUNCTION_URL` | `https://<functionAppName>.azurewebsites.net/api/LifecycleHttp` |
+| Secret | `FUNCTION_KEY` | host default key (Phase 4.5) |
+| Secret | `CLOUDFLARE_API_TOKEN` | Pages deploy token (already exists) |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | (already exists) |
+| Secret | `CLOUDFLARE_ZONE_ID` | Cloudflare dashboard > your domain > Overview > API, **Zone ID** |
+| Secret | `CLOUDFLARE_PURGE_TOKEN` | from 8.4 |
+| Variable | `AZURE_RESOURCE_GROUP` | `rg-zerotouch-v2` |
+| Variable | `AZURE_FUNCTIONAPP_NAME` | the `functionAppName` Bicep output |
+| Variable | `WEB_HOSTNAME` | the web app's custom domain, e.g. `zerotouch.example.com` (no `https://`) |
+| Variable | `ZT_CORS_ORIGINS` | JSON array, e.g. `["https://zerotouch.example.com","http://localhost:5000"]` |
+| Variable | `ZT_DEPLOYER_OBJECT_ID` | `az ad signed-in-user show --query id -o tsv` (keeps your Key Vault access) |
+| Variable | `ZT_BUDGET_START_DATE` | the same date as in your `main.bicepparam` |
+
+`ZT_CONFIG_JSON` as a single line, copied to the clipboard:
+
+```powershell
+Get-Content engine/config.json -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 50 | Set-Clipboard
+```
+
+Why `ZT_CONFIG_JSON` is a secret although it is "config": this repo is public,
+so its workflow logs are public. The config holds your tenant domain and group
+ids. As a secret it is masked in logs. What-if can't read App Settings back, so
+it reports the whole `appsettings` block as new on every run. That is why
+`infra.yml` never prints raw what-if output: `scripts/Show-ZtWhatIf.ps1` shows
+change types and property names only, never values.
+
+CI reads these through `infra/main.ci.bicepparam` (committed, no values in it).
+Your local `infra/main.bicepparam` keeps working for manual deploys. When you
+change `engine/config.json`, update the `ZT_CONFIG_JSON` secret too, then run
+the Infra workflow.
+
+### 8.4 Cloudflare cache purge token (once)
+
+Cloudflare dashboard > **My Profile > API Tokens > Create Token > Custom token**:
+
+- Permissions: **Zone > Cache Purge > Purge**
+- Zone Resources: **Include > Specific zone >** your domain
+
+Store it as `CLOUDFLARE_PURGE_TOKEN`. It's separate from the Pages deploy token
+on purpose: each token can do one thing. `web.yml` purges only `WEB_HOSTNAME`,
+never the whole zone, then fetches `main.dart.js` from the custom domain and
+fails unless it is byte-identical to the build it just deployed.
+
+### 8.5 Branch protection (once)
+
+Repo **Settings > Branches > Add branch ruleset** (or classic rule) for
+`master`:
+
+- Require a pull request before merging.
+- Require status checks to pass, and add both `ci.yml` jobs:
+  `Flutter — analyze & test` and `PowerShell — PSScriptAnalyzer`. They only
+  appear in the picker after they've run once on a PR.
+- Block force pushes.
+
+Don't make `Bicep what-if` required: it runs only on PRs that touch `infra/`,
+and a required check that never runs blocks the merge forever.
+
+### 8.6 Checkpoint
+
+Run each workflow once by hand (**Actions > workflow > Run workflow** on
+`master`): Infra, then API, then Web. All three go green, and the Web run's
+summary says the custom domain serves the new build.
+
+PRs from forks get neither secrets nor an OIDC token, so an outside
+contributor's PR can't reach Azure. Anyone with write access to the repo can,
+through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 
 ---
 
