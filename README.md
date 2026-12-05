@@ -38,7 +38,7 @@ manual IT intervention.
                                      groups, welcome)                grant access)                    reclaim, strip, report)
                                           └─────────────────────────────────┼─────────────────────────────────┘
                                                                             ▼
-                                                          Microsoft Graph · SendGrid · App Insights
+                                                           Microsoft Graph · Resend · App Insights
 ```
 
 The engine is trigger-agnostic: the same modules run whether called by the
@@ -52,7 +52,7 @@ differs.
 ```
 ZeroTouch-Project/
 ├── engine/                     PowerShell engine (the core logic)
-│   ├── ZeroTouch.Common.psm1          shared helpers (log, config, secrets, Graph, password)
+│   ├── ZeroTouch.Common.psm1          shared helpers (log, config, secrets, Graph, email, password)
 │   ├── ZeroTouchOnboarding.psm1       Joiner pipeline
 │   ├── ZeroTouchOffboarding.psm1      Leaver pipeline
 │   ├── ZeroTouchLifecycle.psm1        JML router + Mover
@@ -120,8 +120,9 @@ secret, security groups, and a license SKU. See `docs/DEPLOYMENT.md` §Phase 1.
 ```powershell
 cd engine
 Copy-Item config.sample.json config.json
-# edit config.json: upnDomain, defaultGroupIds, departments (groups, license SKUs), senderEmail
-./Setup-Secrets.ps1          # stores the 4 secrets in the local vault
+# edit config.json: upnDomain, defaultGroupIds, departments (groups, license SKUs),
+#   senderEmail + replyToEmail (email goes through Resend; see docs/DEPLOYMENT.md Phase 6)
+./Setup-Secrets.ps1          # stores the secrets in the local vault (email key optional: no key = simulated)
 ```
 
 ### 4. Prove the engine locally
