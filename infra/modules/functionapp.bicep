@@ -33,8 +33,8 @@ param corsAllowedOrigins array
 @description('Engine config as a JSON string (re-serialized compactly into ZT_CONFIG_JSON).')
 param ztConfigJson string
 
-@description('Only add the Zt_SendGridKey reference when the secret exists in the vault. An unresolved reference would reach the engine as a literal "@Microsoft.KeyVault(...)" string instead of "absent", and email would fail instead of simulating.')
-param enableSendGrid bool
+@description('Only add the Zt_EmailApiKey reference when the secret exists in the vault. An unresolved reference would reach the engine as a literal "@Microsoft.KeyVault(...)" string instead of "absent", and email would fail instead of simulating.')
+param enableEmail bool
 
 param tags object = {}
 
@@ -71,9 +71,9 @@ var baseSettings = {
   Zt_ClientSecret: '@Microsoft.KeyVault(${kvRef}Zt-ClientSecret)'
 }
 
-var sendGridSettings = enableSendGrid
+var emailSettings = enableEmail
   ? {
-      Zt_SendGridKey: '@Microsoft.KeyVault(${kvRef}Zt-SendGridKey)'
+      Zt_EmailApiKey: '@Microsoft.KeyVault(${kvRef}Zt-EmailApiKey)'
     }
   : {}
 
@@ -120,7 +120,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
 
   resource appSettings 'config' = {
     name: 'appsettings'
-    properties: union(baseSettings, sendGridSettings)
+    properties: union(baseSettings, emailSettings)
   }
 }
 

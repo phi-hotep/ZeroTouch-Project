@@ -13,4 +13,5 @@ param ztConfigJson = readEnvironmentVariable('ZT_CONFIG_JSON')
 param corsAllowedOrigins = json(readEnvironmentVariable('ZT_CORS_ORIGINS'))
 param deployerPrincipalId = readEnvironmentVariable('ZT_DEPLOYER_OBJECT_ID')
 param budgetStartDate = readEnvironmentVariable('ZT_BUDGET_START_DATE')
-param enableSendGrid = false
+// Email key (Resend). Flip to true only once Zt-EmailApiKey is in the vault.
+param enableEmail = false
