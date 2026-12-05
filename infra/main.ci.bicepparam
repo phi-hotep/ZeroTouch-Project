@@ -13,5 +13,6 @@ param ztConfigJson = readEnvironmentVariable('ZT_CONFIG_JSON')
 param corsAllowedOrigins = json(readEnvironmentVariable('ZT_CORS_ORIGINS'))
 param deployerPrincipalId = readEnvironmentVariable('ZT_DEPLOYER_OBJECT_ID')
 param budgetStartDate = readEnvironmentVariable('ZT_BUDGET_START_DATE')
-// Email key (Resend). Flip to true only once Zt-EmailApiKey is in the vault.
-param enableEmail = false
+// Email key (Resend). True only while Zt-EmailApiKey is in the vault: an
+// unresolved reference would make email fail instead of simulating.
+param enableEmail = true
