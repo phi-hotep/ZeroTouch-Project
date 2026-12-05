@@ -132,14 +132,21 @@ The router module stays the single front door for writes.
 
 ### Day 2: CI/CD (GitHub Actions)
 
-- [ ] OIDC federated credential GitHub to Azure (manual setup, documented in DEPLOYMENT.md). No Azure secrets in GitHub.
-- [ ] Keep `ci.yml` (Flutter + PSScriptAnalyzer) as the PR gate; add Pester to it once the suite exists (Day 3).
-- [ ] `infra.yml`: Bicep lint + `what-if` on PR, deploy on merge to `master`.
-- [ ] `api.yml`: run `scripts/Copy-Engine.ps1`, then deploy the Function (never deploy a stale `shared/`).
-- [ ] `web.yml`: build with `FUNCTION_URL`/`FUNCTION_KEY` from GitHub secrets via `--dart-define`, `wrangler pages deploy`, then **automated Cloudflare cache purge**.
-- [ ] Branch protection on `master`: PR required, checks must pass.
+- [x] OIDC federated credential GitHub to Azure (manual setup, documented in DEPLOYMENT.md). No Azure secrets in GitHub.
+- [x] Keep `ci.yml` (Flutter + PSScriptAnalyzer) as the PR gate; add Pester to it once the suite exists (Day 3).
+- [x] `infra.yml`: Bicep lint + `what-if` on PR, deploy on merge to `master`.
+- [x] `api.yml`: run `scripts/Copy-Engine.ps1`, then deploy the Function (never deploy a stale `shared/`).
+- [x] `web.yml`: build with `FUNCTION_URL`/`FUNCTION_KEY` from GitHub secrets via `--dart-define`, `wrangler pages deploy`, then **automated Cloudflare cache purge**.
+- [x] Branch protection on `master`: PR required, checks must pass.
 
 **Acceptance:** a merged PR deploys infra, API and web with zero portal clicks; the custom domain serves the new build without manual cache purge.
+
+**Day 2 outcome (2026-12-05): done.** Merging PR #2 ran all three deploys. Infra and web passed first time. The API published fine, but its smoke test had a bug (below), fixed in the follow-up PR whose merge re-ran `api.yml`. The custom domain now calls the v2 Function: the switch from the old `func-zerotouch` is done.
+- Deploy identity: app registration `gh-zerotouch-deploy`, no secret. Federated credentials for `pull_request` (what-if) and `environment:production` (deploys). Roles on `rg-zerotouch-v2` only: Contributor, plus Role Based Access Control Administrator constrained to the 5 roles the Bicep assigns.
+- What-if can't read App Settings, so it always shows the whole `appsettings` block as new, `ZT_CONFIG_JSON` included. The repo is public, so `infra.yml` never prints raw what-if: `scripts/Show-ZtWhatIf.ps1` prints change types and property paths, no values.
+- CI params come from `infra/main.ci.bicepparam` (`readEnvironmentVariable`, committed, no values). Changing `engine/config.json` now also means updating the `ZT_CONFIG_JSON` secret.
+- For a Flex app, `az functionapp show` returns the raw ARM shape (`properties.defaultHostName`), so `--query defaultHostName` is empty. Use `az resource show`.
+- The API smoke test only posts an invalid action (expects 400): no tenant writes in CI. The full Joiner/Mover/Leaver check stays manual (`scripts/Test-Endpoint.ps1`).
 
 ### Day 3: Plan engine (read-only)
 
