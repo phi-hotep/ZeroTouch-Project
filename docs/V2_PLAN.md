@@ -179,23 +179,25 @@ The router module stays the single front door for writes.
 ### Day 4: Apply engine + UI
 
 **`Invoke-ZtProvisioningPlan`**
-- [ ] `mode=apply` recomputes the plan before executing.
-- [ ] Each row goes through `Invoke-ZtLifecycle` (existing, idempotent stage functions). No new write code.
+- [x] `mode=apply` recomputes the plan before executing.
+- [x] Each row goes through `Invoke-ZtLifecycle` (existing, idempotent stage functions). No new write code (agreed exception: the Mover now also sets job title, manager and licenses, see "Day 4 decisions" in CLAUDE.md).
   - Join: `Invoke-ZtOnboarding`
   - Move: `Invoke-ZtMove` with `removeStaleAccess = true`
-  - Leave: `Invoke-ZtOffboarding` (existing pipeline, no hard delete)
-- [ ] Forward `-WhatIf:$isWhatIf` and `-Confirm:$false` explicitly (they don't cascade).
-- [ ] One failed row never aborts the run: catch, record, continue.
-- [ ] Cap: **50 actions per run** (actions, not roster rows). Measure real per-row timing on Day 4 and adjust the cap against the **~230 s HTTP response limit** of the Azure front end. That limit applies on every plan, whatever `functionTimeout` says (set to 10 min on Day 1). Above the cap, refuse with a clear message.
-- [ ] Handle 429 with `Retry-After` in any Graph call the rows hit.
-- [ ] Per-row results + email summary to HR/IT (Resend, through `Send-ZtEmail`).
+  - Leave: `Invoke-ZtOffboarding` (existing pipeline, no hard delete; synced leavers are skipped and reported)
+- [x] Forward `-WhatIf:$isWhatIf` and `-Confirm:$false` explicitly (they don't cascade).
+- [x] One failed row never aborts the run: catch, record, continue.
+- [x] Cap: **50 actions per run** (actions, not roster rows). Measure real per-row timing on Day 4 and adjust the cap against the **~230 s HTTP response limit** of the Azure front end. That limit applies on every plan, whatever `functionTimeout` says (set to 10 min on Day 1). Above the cap, refuse with a clear message. (Set to **25** by default, `rosterSync.maxActionsPerRun`: a joiner measured about 7 s.)
+- [x] Handle 429 with `Retry-After` in any Graph call the rows hit. (The Graph SDK's retry handler does it; no custom retry code.)
+- [x] Per-row results + email summary to HR/IT (Resend, through `Send-ZtEmail`).
 
 > **Why not `$batch` in v2:** the engine's stage functions make one call per user per stage. Reusing them gets correctness and idempotency for free; rewriting them for `$batch` would take days. Batching moves to v2.1 together with async processing.
 
 **Flutter**
-- [ ] Upload, then plan view: leavers section in red at the top, color-coded rows, summary line (e.g. "2 joiners · 1 mover · 0 leavers · 40 unchanged"), license warnings.
-- [ ] Apply disabled while blocking errors exist; explicit confirmation dialog when the guardrail is triggered.
-- [ ] Results screen + downloadable CSV report.
+- [x] Upload, then plan view: leavers section in red at the top, color-coded rows, summary line (e.g. "2 joiners · 1 mover · 0 leavers · 40 unchanged"), license warnings.
+- [x] Apply disabled while blocking errors exist; explicit confirmation dialog when the guardrail is triggered.
+- [x] Results screen + downloadable CSV report.
+
+UI notes (2026-12-06): a "command center" redesign of the whole web app (dark first, light theme toggle), with a shared shell for "Single request" and "Roster sync". Roster sync is a four-step flow: upload (drag and drop or browse), review, apply, results. Every apply asks for confirmation; with the guardrail triggered, the person must type the number of leavers. A 409 refusal says that nothing was written. A lost response (timeout, 504) leads to "plan again", which is safe because every stage is idempotent. "Verify: plan again" after an apply shows the re-run reaching NoChange. The bulk-import URL is derived from `FUNCTION_URL` (same app, same host key: no new `--dart-define`). Fonts are bundled (Inter and JetBrains Mono, OFL, Latin subset), with no runtime font fetch. 35 Flutter tests (models, API client, CSV report, the flow as widget tests). Apply progress is an estimate: the call is synchronous, with no per-row progress until v2.1 async.
 
 **Acceptance:** scenario test passes: roster of 40, then +2 joiners, 1 mover, 1 leaver; the leaver goes through the full offboarding pipeline and is not deleted; re-running the same apply changes nothing; a file that would remove more than 10% is blocked until confirmed.
 
