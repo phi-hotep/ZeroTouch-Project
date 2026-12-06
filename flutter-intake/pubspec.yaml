@@ -15,6 +15,10 @@ dependencies:
   flutter_riverpod: ^2.5.1
   http: ^1.2.1
   cupertino_icons: ^1.0.8
+  file_picker: ^13.5.0
+  desktop_drop: ^0.8.4
+  flutter_animate: ^4.5.2
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +27,27 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Static, Latin-subset cuts of the OFL variable fonts (licenses next to the
+  # files): one face per weight, so FontWeight always maps to a real face.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Inter-ExtraBold.ttf
+          weight: 800
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/JetBrainsMono-ExtraBold.ttf
+          weight: 800
