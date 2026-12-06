@@ -201,6 +201,17 @@ UI notes (2026-12-06): a "command center" redesign of the whole web app (dark fi
 
 **Acceptance:** scenario test passes: roster of 40, then +2 joiners, 1 mover, 1 leaver; the leaver goes through the full offboarding pipeline and is not deleted; re-running the same apply changes nothing; a file that would remove more than 10% is blocked until confirmed.
 
+**Day 4 outcome (2026-12-06): done.** Engine, API and UI merged in PR #6 (`be758b7`); CI, API and Web workflows green; Pester 97/97, 35 Flutter tests.
+- **Scenario, scaled down** (owner's choice): a roster of 10 instead of 40, to stay well inside the per-run cap and the free email quota. Every step ran from the live web app (`zerotouch.huguesbomokin.ca`) against the live Function, and each one was checked afterwards with a read-only `mode=plan` call.
+  1. Baseline: 10 joiners (`E9101` to `E9110`) applied; the owner then added an 11th row (`E9111`) and applied again. Re-plan of the same file: 0 actions, 11 unchanged.
+  2. Changes: +2 joiners (`E9112`, `E9113`, the second reporting to the first), 1 mover (`E9105` to Sales with a new manager), 1 leaver (`E9110`). Re-plan: 0 actions, 12 unchanged. The leaver went through `Invoke-ZtOffboarding` and is disabled and retained, not deleted.
+  3. Mass leave: a file without `E9108` and `E9109` (2 of 12 active managed users, 17%). The plan set `guardrailTriggered`, apply was blocked until the owner typed the leaver count, then ran. Re-plan: 0 actions, 10 unchanged, 14 managed users (10 active), guardrail off.
+- Idempotency held at every step: the same file applied twice reaches NoChange. Licenses simulated throughout (the tenant has no subscribed SKUs, see the 2026-12-05 finding), as expected.
+- First live browser call with a raw `text/csv` body: no CORS or content-type issue.
+- After a web deploy, the browser can keep the old build (Flutter's service worker cache); a hard reload fixes it. `web.yml` already checks that the domain serves the new build.
+- Test accounts `E9101` to `E9113` stay in the tenant (3 disabled, 10 active); they can serve the Day 5 end-to-end test.
+- **Finding:** the plan does not diff `firstName`/`lastName`. Reusing an `employeeId` for a different person keeps the old name silently. Not a v2 blocker (roster ids are not reused in practice); noted under v2.1.
+
 ### Day 5: Portability proof + docs
 
 - [ ] End-to-end test of the Day 4 scenario on the live deployment.
@@ -260,7 +271,9 @@ UI notes (2026-12-06): a "command center" redesign of the whole web app (dark fi
 | Terraform for Entra app registration, Graph app roles, GitHub OIDC, Cloudflare | Bicep already covers IaC; Terraform adds the multi-provider story |
 | Easy Auth + MSAL replacing the function key | Highest risk of eating several days |
 | Managed identity for Graph (replaces the client secret behind `Get-ZtSecret`) | Pairs with Easy Auth; v2 already gives the Function a managed identity for Key Vault |
-| Async processing (Blob + Storage Queue + status endpoint) | Removes the 50-action cap |
+| Async processing (Blob + Storage Queue + status endpoint) | Removes the per-run action cap (25 by default) |
+| Name changes in the roster diff (`firstName`/`lastName`), at least as a warning | Found on Day 4: a reused `employeeId` keeps the old name silently |
+| Optional `personalEmail` roster column (welcome email for roster joiners) | CSV contract change; today roster joiners get no welcome email |
 | Graph `$batch` in the stage functions | Performance; needs a refactor of the engine |
 | Scheduled leavers: `lastDay` column + timer function | The engine already returns 202 for future-dated leavers but nothing processes them yet |
 | Separate dev/prod environments with approval gates | Not needed for the demo |
