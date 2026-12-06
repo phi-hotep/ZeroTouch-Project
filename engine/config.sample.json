@@ -40,6 +40,12 @@
     "retentionDays": 30
   },
 
+  "rosterSync": {
+    "_comment": "Roster apply (POST /api/bulk-import?mode=apply). maxActionsPerRun caps Join+Move+Leave rows per run: one HTTP call must finish within ~230 s and a joiner takes about 7 s. reportTo gets the per-run summary email; empty = offboarding.reportTo.",
+    "maxActionsPerRun": 25,
+    "reportTo": ""
+  },
+
   "lifecycle": {
     "_comment": "Only used by the OPTIONAL Watch-Lifecycle.ps1 CSV trigger. The Azure Function trigger does not read this. ONE intake form with an 'Action' first column; use Forms section branching so each action only asks for its own fields.",
     "form": {

@@ -6,9 +6,12 @@
     One function per stage so each is independently testable:
         New-ZtUser            -> create the Entra ID (Azure AD) account
         Set-ZtUserLicense     -> assign an M365 license SKU (graceful if none exist)
+        Remove-ZtUserLicense  -> remove one SKU (Mover)
         Add-ZtUserToGroups    -> add to security groups
+        Set-ZtUserProfile     -> department / job title, only what differs (Mover)
+        Set-ZtUserManager     -> manager (Joiner from a roster, Mover)
         Send-ZtWelcomeEmail   -> welcome email (Resend, through Send-ZtEmail)
-        Invoke-ZtOnboarding   -> orchestrate all four for one new hire
+        Invoke-ZtOnboarding   -> orchestrate the Joiner stages for one new hire
 
     Shared helpers (logging, config, secrets, Graph connect, password) come from
     ZeroTouch.Common. This module does NOT depend on the offboarding module.
@@ -153,6 +156,125 @@ function Set-ZtUserLicense {
     Set-MgUserLicense -UserId $UserId -AddLicenses @(@{ SkuId = $sku.SkuId }) -RemoveLicenses @() -ErrorAction Stop | Out-Null
     Write-ZtLog "Assigned $SkuPartNumber to $UserId." -Level INFO
     return [pscustomobject]@{ Assigned = $true; Simulated = $false; Reason = 'Assigned' }
+}
+
+function Remove-ZtUserLicense {
+    <#
+        Removes ONE license SKU by its SkuPartNumber (the Mover's counterpart of
+        Set-ZtUserLicense; offboarding's Remove-ZtUserLicenses removes them all).
+        Idempotent and free-tier aware:
+
+          * SKU not present in tenant   -> log + SIMULATE (nothing to remove)
+          * user does not hold the SKU  -> skip
+          * otherwise                   -> remove
+
+        Graph permissions: User.ReadWrite.All + Organization.Read.All
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$UserId,         # UPN or object id
+        [Parameter(Mandatory)][string]$SkuPartNumber
+    )
+
+    $sku = Get-MgSubscribedSku -All -ErrorAction SilentlyContinue | Where-Object { $_.SkuPartNumber -eq $SkuPartNumber }
+    if (-not $sku) {
+        Write-ZtLog "SKU '$SkuPartNumber' not present in tenant. SIMULATING removal (free-tier path)." -Level WARN
+        return [pscustomobject]@{ SkuPartNumber = $SkuPartNumber; Removed = $false; Simulated = $true; Reason = 'SKU not found in tenant' }
+    }
+
+    $current = Get-MgUserLicenseDetail -UserId $UserId -ErrorAction SilentlyContinue
+    if (-not ($current -and ($current.SkuId -contains $sku.SkuId))) {
+        Write-ZtLog "User $UserId does not hold $SkuPartNumber. Skipping." -Level WARN
+        return [pscustomobject]@{ SkuPartNumber = $SkuPartNumber; Removed = $false; Simulated = $false; Reason = 'Not assigned' }
+    }
+
+    if (-not $PSCmdlet.ShouldProcess($UserId, "Remove license $SkuPartNumber")) {
+        return [pscustomobject]@{ SkuPartNumber = $SkuPartNumber; Removed = $false; Simulated = $false; Reason = 'WhatIf' }
+    }
+
+    Set-MgUserLicense -UserId $UserId -AddLicenses @() -RemoveLicenses @($sku.SkuId) -ErrorAction Stop | Out-Null
+    Write-ZtLog "Removed $SkuPartNumber from $UserId." -Level INFO
+    return [pscustomobject]@{ SkuPartNumber = $SkuPartNumber; Removed = $true; Simulated = $false; Reason = 'Removed' }
+}
+
+#endregion
+
+#region profile and manager (Mover, roster apply) -------------------------------
+
+function Set-ZtUserProfile {
+    <#
+        Brings department and jobTitle to the given values, writing only what
+        differs. A blank value means "not managed": it is never cleared.
+
+        Synced users (onPremisesSyncEnabled): these attributes are mastered in
+        on-prem AD (v2 rule 4) and Graph rejects the write, so nothing is written
+        and the result says so.
+
+        Graph permission: User.ReadWrite.All
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$UserId,
+        [string]$Department,
+        [string]$JobTitle
+    )
+
+    $u = Get-MgUser -UserId $UserId -Property Id, UserPrincipalName, Department, JobTitle, OnPremisesSyncEnabled -ErrorAction Stop
+    $updates = @{}
+    if ($Department -and "$(Get-ZtProp $u 'Department')" -cne $Department) { $updates.Department = $Department }
+    if ($JobTitle -and "$(Get-ZtProp $u 'JobTitle')" -cne $JobTitle) { $updates.JobTitle = $JobTitle }
+
+    if (-not $updates.Count) {
+        return [pscustomobject]@{ Action = 'Profile'; Changed = $false; Updated = @(); Reason = 'Already up to date' }
+    }
+    if ((Get-ZtProp $u 'OnPremisesSyncEnabled') -eq $true) {
+        Write-ZtLog "$($u.UserPrincipalName) is synced from AD: $($updates.Keys -join ', ') must be changed in AD." -Level WARN
+        return [pscustomobject]@{ Action = 'Profile'; Changed = $false; Updated = @(); Reason = 'Synced account: change it in AD' }
+    }
+    $fields = @($updates.Keys | Sort-Object)
+    if (-not $PSCmdlet.ShouldProcess($u.UserPrincipalName, "Set $($fields -join ', ')")) {
+        return [pscustomobject]@{ Action = 'Profile'; Changed = $false; Updated = @(); Reason = 'WhatIf' }
+    }
+
+    Update-MgUser -UserId $u.Id @updates -ErrorAction Stop
+    Write-ZtLog "Updated $($fields -join ', ') for $($u.UserPrincipalName)." -Level INFO
+    return [pscustomobject]@{ Action = 'Profile'; Changed = $true; Updated = $fields; Reason = 'Updated' }
+}
+
+function Set-ZtUserManager {
+    <#
+        Sets the user's manager (ManagerId: object id or UPN). Idempotent: an
+        unchanged manager is skipped. Synced users are skipped (the manager is
+        mastered in AD, v2 rule 4).
+
+        Graph permission: User.ReadWrite.All
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$UserId,
+        [Parameter(Mandatory)][string]$ManagerId
+    )
+
+    $u = Get-MgUser -UserId $UserId -Property Id, UserPrincipalName, OnPremisesSyncEnabled -ErrorAction Stop
+    $m = Get-MgUser -UserId $ManagerId -Property Id, UserPrincipalName -ErrorAction Stop
+    $current = $null
+    try { $current = (Get-MgUserManager -UserId $u.Id -ErrorAction Stop).Id } catch { $current = $null }   # no manager yet
+
+    if ($current -eq $m.Id) {
+        return [pscustomobject]@{ Action = 'Manager'; Changed = $false; Reason = 'Already set' }
+    }
+    if ((Get-ZtProp $u 'OnPremisesSyncEnabled') -eq $true) {
+        Write-ZtLog "$($u.UserPrincipalName) is synced from AD: its manager must be changed in AD." -Level WARN
+        return [pscustomobject]@{ Action = 'Manager'; Changed = $false; Reason = 'Synced account: change it in AD' }
+    }
+    if (-not $PSCmdlet.ShouldProcess($u.UserPrincipalName, "Set manager to $($m.UserPrincipalName)")) {
+        return [pscustomobject]@{ Action = 'Manager'; Changed = $false; Reason = 'WhatIf' }
+    }
+
+    $ref = @{ '@odata.id' = "https://graph.microsoft.com/v1.0/users/$($m.Id)" }
+    Set-MgUserManagerByRef -UserId $u.Id -BodyParameter $ref -ErrorAction Stop
+    Write-ZtLog "Set manager of $($u.UserPrincipalName) to $($m.UserPrincipalName)." -Level INFO
+    return [pscustomobject]@{ Action = 'Manager'; Changed = $true; Reason = 'Updated' }
 }
 
 #endregion
@@ -361,6 +483,8 @@ function Invoke-ZtOnboarding {
             }
         EmployeeId (optional here, required by the web form) puts the user in roster
         scope. UsageLocation is optional and defaults to the config's usageLocation.
+        ManagerId (optional, object id or UPN) sets the manager. PersonalEmail is
+        optional: without it the welcome email is skipped (roster joiners).
         Groups, license SKUs and the UPN format come from the department rule
         (Get-ZtDepartmentRule), the same rule the roster plan uses.
         Each stage is independently idempotent, so the whole pipeline is safe to re-run.
@@ -381,7 +505,9 @@ function Invoke-ZtOnboarding {
     $personalEmail = Get-ZtProp $Hire 'PersonalEmail'
     $employeeId    = Get-ZtProp $Hire 'EmployeeId'
     $usageLocation = Get-ZtProp $Hire 'UsageLocation'
+    $managerId     = Get-ZtProp $Hire 'ManagerId'   # object id or UPN, optional
     if (-not $usageLocation) { $usageLocation = $cfg.usageLocation }
+    $isWhatIf = $WhatIfPreference -eq $true
 
     if (-not $firstName -or -not $lastName) {
         throw "Onboarding requires FirstName and LastName."
@@ -425,10 +551,23 @@ function Invoke-ZtOnboarding {
     $groupIds = $rule.GroupIds
     $groups = if ($groupIds) { Add-ZtUserToGroups -UserId $userId -GroupIds $groupIds } else { @() }
 
-    # 4. welcome email
-    $email = Send-ZtWelcomeEmail -ToEmail $personalEmail -ToName $firstName `
-                        -FromEmail $cfg.senderEmail -ReplyTo (Get-ZtProp $cfg 'replyToEmail') `
-                        -UserPrincipalName $upn -TempPassword $u.TempPassword
+    # 3b. manager (optional: roster apply passes it, the single-user form does not)
+    $manager = $null
+    if ($managerId) {
+        $manager = Set-ZtUserManager -UserId $userId -ManagerId $managerId -Confirm:$false -WhatIf:$isWhatIf
+    }
+
+    # 4. welcome email. A roster joiner has no personal email (not in the CSV
+    #    contract): the account is still created, IT hands it over (password reset).
+    $email = if ($personalEmail) {
+        Send-ZtWelcomeEmail -ToEmail $personalEmail -ToName $firstName `
+            -FromEmail (Get-ZtProp $cfg 'senderEmail') -ReplyTo (Get-ZtProp $cfg 'replyToEmail') `
+            -UserPrincipalName $upn -TempPassword $u.TempPassword -Confirm:$false -WhatIf:$isWhatIf
+    }
+    else {
+        Write-ZtLog "No personal email for ${upn}: welcome email not sent. Reset the password in Entra ID to hand the account over." -Level WARN
+        [pscustomobject]@{ Sent = $false; Simulated = $false; Id = $null; Reason = 'No personal email' }
+    }
 
     Write-ZtLog "=== Completed onboarding for $upn ===" -Level INFO
     return [pscustomobject]@{
@@ -438,10 +577,12 @@ function Invoke-ZtOnboarding {
         Created           = $u.Created
         License           = $license
         Groups            = $groups
+        Manager           = $manager
         Email             = $email
     }
 }
 
 #endregion
 
-Export-ModuleMember -Function New-ZtUser, Set-ZtUserLicense, Add-ZtUserToGroups, Send-ZtWelcomeEmail, Invoke-ZtOnboarding
+Export-ModuleMember -Function New-ZtUser, Set-ZtUserLicense, Remove-ZtUserLicense, Add-ZtUserToGroups,
+    Set-ZtUserProfile, Set-ZtUserManager, Send-ZtWelcomeEmail, Invoke-ZtOnboarding
