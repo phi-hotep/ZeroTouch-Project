@@ -293,6 +293,20 @@ function Get-ZtUserPrincipalName {
 
 #endregion
 
+function Test-ZtManagedUser {
+    <#
+        The one definition of ZeroTouch's managed scope (v2 rule 1): employeeId set
+        AND employeeType exactly 'ZeroTouch' (case-sensitive). Roster sync and the
+        single-request Mover/Leaver both use it; nobody outside it is ever changed.
+        $User is a Graph user object (or any object with EmployeeId/EmployeeType).
+    #>
+    param([Parameter(Mandatory)][AllowNull()]$User)
+    if ($null -eq $User) { return $false }
+    $employeeId   = "$(Get-ZtProp $User 'EmployeeId')".Trim()
+    $employeeType = "$(Get-ZtProp $User 'EmployeeType')".Trim()
+    return [bool]$employeeId -and ($employeeType -ceq 'ZeroTouch')
+}
+
 function Get-ZtSecret {
     <#
         Resolves a secret from the SecretManagement vault first, then falls back to an
@@ -442,4 +456,4 @@ function New-ZtPassword {
 
 Export-ModuleMember -Function `
     Write-ZtLog, Get-ZtConfig, Get-ZtSecret, Connect-ZtGraph, Send-ZtEmail, New-ZtPassword, Get-ZtWritableDir, Get-ZtProp,
-    Get-ZtDepartmentRuleSet, Get-ZtDepartmentRule, Get-ZtUserPrincipalName
+    Get-ZtDepartmentRuleSet, Get-ZtDepartmentRule, Get-ZtUserPrincipalName, Test-ZtManagedUser

@@ -262,7 +262,7 @@ function Get-ZtProvisioningPlan {
         [void]$upnsInUse.Add((Get-ZtText (Get-ZtProp $u 'UserPrincipalName')))
         $empId = Get-ZtText (Get-ZtProp $u 'EmployeeId')
         if (-not $empId) { continue }
-        if ((Get-ZtText (Get-ZtProp $u 'EmployeeType')) -ceq $script:ManagedEmployeeType) {
+        if (Test-ZtManagedUser $u) {
             if (-not $managedByEmpId.ContainsKey($empId)) { $managedByEmpId[$empId] = [System.Collections.Generic.List[object]]::new() }
             $managedByEmpId[$empId].Add($u)
             $managedById["$(Get-ZtProp $u 'Id')"] = $u

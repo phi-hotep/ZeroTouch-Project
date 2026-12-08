@@ -38,17 +38,38 @@ Import-Module (Join-Path $PSScriptRoot 'ZeroTouch.Common.psm1') -Force
 #region helpers ---------------------------------------------------------------
 
 function Resolve-ZtUser {
-    <# Finds a user by object id, UPN, or mail. Throws if not found. #>
-    param([Parameter(Mandatory)][string]$Identity)
+    <#
+        Finds a user by object id, UPN, or mail. Throws if not found.
 
-    $props = 'Id', 'UserPrincipalName', 'DisplayName', 'AccountEnabled', 'Mail'
+        -ManagedOnly (Mover and Leaver always pass it): the user must also be in the
+        managed scope (Test-ZtManagedUser, v2 rule 1). "Not found" and "not managed"
+        then throw the SAME ItemNotFoundException, so a caller cannot use the
+        endpoint to probe which accounts exist. The log says which case it was.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Identity,
+        [switch]$ManagedOnly
+    )
+
+    $props = 'Id', 'UserPrincipalName', 'DisplayName', 'AccountEnabled', 'Mail', 'EmployeeId', 'EmployeeType'
     $user  = $null
     try { $user = Get-MgUser -UserId $Identity -Property $props -ErrorAction Stop } catch { }
     if (-not $user) {
-        $user = Get-MgUser -Filter "mail eq '$Identity' or userPrincipalName eq '$Identity'" `
+        $quoted = $Identity -replace "'", "''"   # OData string literal: no filter injection
+        $user = Get-MgUser -Filter "mail eq '$quoted' or userPrincipalName eq '$quoted'" `
                            -Property $props -ErrorAction SilentlyContinue | Select-Object -First 1
     }
-    if (-not $user) { throw "User '$Identity' not found in the directory." }
+
+    if ($ManagedOnly) {
+        if (-not (Test-ZtManagedUser $user)) {
+            $why = if ($user) { 'exists but is outside the managed scope' } else { 'not found' }
+            Write-ZtLog "Refused '$Identity': $why." -Level WARN
+            throw [System.Management.Automation.ItemNotFoundException]::new(
+                "No ZeroTouch-managed user matches '$Identity'. Only accounts with an employeeId and employeeType 'ZeroTouch' can be moved or offboarded (adopt older accounts with engine/Invoke-Adoption.ps1).")
+        }
+        return $user
+    }
+    if (-not $user) { throw [System.Management.Automation.ItemNotFoundException]::new("User '$Identity' not found in the directory.") }
     return $user
 }
 
@@ -322,7 +343,8 @@ function Invoke-ZtOffboarding {
     $ob  = $cfg.offboarding
     Connect-ZtGraph
 
-    $user = Resolve-ZtUser -Identity $Identity
+    # Managed users only (v2 rule 1): refused before any change or snapshot.
+    $user = Resolve-ZtUser -Identity $Identity -ManagedOnly
     Write-ZtLog "=== Offboarding $($user.DisplayName) <$($user.UserPrincipalName)> ===" -Level INFO
 
     # Single confirmation gate: this orchestrator (ConfirmImpact=High) asks once.
