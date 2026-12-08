@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// "Command center" theme: dark-first (deep ink, teal aurora, frosted glass),
-/// with a matching light theme. The brand teal (#0F6E56, the engine palette)
+/// "Command center" theme: dark-first and flat (solid ink background, solid
+/// cards with a hairline border, no glows or blur), with a matching light
+/// theme. The brand teal (#0F6E56, the engine palette)
 /// seeds both schemes.
 ///
 /// Fonts are bundled (assets/fonts, see pubspec.yaml): Inter for text,
@@ -43,7 +44,7 @@ class AppTheme {
         displayColor: t.textPrimary,
       ),
       extensions: [t],
-      dividerTheme: DividerThemeData(color: t.glassBorder, space: 1),
+      dividerTheme: DividerThemeData(color: t.border, space: 1),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF13221E) : const Color(0xFF1C2B27),
@@ -60,11 +61,11 @@ class AppTheme {
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: radius,
-          borderSide: BorderSide(color: t.glassBorder),
+          borderSide: BorderSide(color: t.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: radius,
-          borderSide: BorderSide(color: t.glassBorder),
+          borderSide: BorderSide(color: t.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: radius,
@@ -91,7 +92,7 @@ class AppTheme {
           foregroundColor: t.textPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           minimumSize: const Size(0, 50),
-          side: BorderSide(color: t.glassBorder),
+          side: BorderSide(color: t.border),
           shape: RoundedRectangleBorder(borderRadius: radius),
         ),
       ),
@@ -99,7 +100,7 @@ class AppTheme {
         style: TextButton.styleFrom(foregroundColor: t.accent),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: isDark ? const Color(0xFF0C1A16) : Colors.white,
+        backgroundColor: t.surface,
         // Explicit size: the unlocalized text theme carries no font sizes.
         titleTextStyle: text.headlineSmall?.copyWith(
           fontSize: 22,
@@ -110,7 +111,7 @@ class AppTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: t.glassBorder),
+          side: BorderSide(color: t.border),
         ),
       ),
       checkboxTheme: CheckboxThemeData(
@@ -124,12 +125,11 @@ class AppTheme {
 
 /// Design tokens beyond the Material color scheme: the action colors shared
 /// by the single-request form and roster sync (join teal, move amber, leave
-/// rose), glass surfaces and the aurora background.
+/// rose) and the solid surfaces.
 @immutable
 class ZtTokens extends ThemeExtension<ZtTokens> {
   const ZtTokens({
     required this.background,
-    required this.backgroundDeep,
     required this.accent,
     required this.accentAlt,
     required this.join,
@@ -137,12 +137,11 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
     required this.leave,
     required this.same,
     required this.error,
-    required this.glassFill,
-    required this.glassBorder,
+    required this.surface,
+    required this.border,
     required this.inputFill,
     required this.textPrimary,
     required this.textMuted,
-    required this.aurora,
     required this.isDark,
     this.mono = const TextStyle(
       fontFamily: AppTheme.monoFont,
@@ -151,26 +150,29 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
   });
 
   final Color background;
-  final Color backgroundDeep;
   final Color accent;
+
+  /// Secondary info color (cyan): manager links, "created in this run".
   final Color accentAlt;
   final Color join;
   final Color move;
   final Color leave;
   final Color same;
   final Color error;
-  final Color glassFill;
-  final Color glassBorder;
+
+  /// Solid fill of cards, rows and the top bar controls.
+  final Color surface;
+
+  /// Hairline border of cards, inputs and dividers.
+  final Color border;
   final Color inputFill;
   final Color textPrimary;
   final Color textMuted;
-  final List<Color> aurora;
   final bool isDark;
   final TextStyle mono;
 
   static const dark = ZtTokens(
-    background: Color(0xFF06110E),
-    backgroundDeep: Color(0xFF030907),
+    background: Color(0xFF0A1210),
     accent: Color(0xFF2FD3A6),
     accentAlt: Color(0xFF38C8F0),
     join: Color(0xFF2FD3A6),
@@ -178,18 +180,16 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
     leave: Color(0xFFFF5D6C),
     same: Color(0xFF7F9590),
     error: Color(0xFFB794F6),
-    glassFill: Color(0x0FFFFFFF),
-    glassBorder: Color(0x1AFFFFFF),
-    inputFill: Color(0x0AFFFFFF),
+    surface: Color(0xFF111C19),
+    border: Color(0xFF223230),
+    inputFill: Color(0xFF0D1715),
     textPrimary: Color(0xFFE8F3EF),
     textMuted: Color(0xFF8FA6A0),
-    aurora: [Color(0xFF0F6E56), Color(0xFF0B5C70), Color(0xFF1E8C6E)],
     isDark: true,
   );
 
   static const light = ZtTokens(
-    background: Color(0xFFF2F6F4),
-    backgroundDeep: Color(0xFFE6EEEA),
+    background: Color(0xFFF3F6F5),
     accent: Color(0xFF0F7A5F),
     accentAlt: Color(0xFF0E7490),
     join: Color(0xFF0F8A6A),
@@ -197,19 +197,17 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
     leave: Color(0xFFD33A4A),
     same: Color(0xFF64748B),
     error: Color(0xFF7C3AED),
-    glassFill: Color(0xB3FFFFFF),
-    glassBorder: Color(0x1A0F2A24),
-    inputFill: Color(0x99FFFFFF),
+    surface: Color(0xFFFFFFFF),
+    border: Color(0xFFDCE4E1),
+    inputFill: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF0D1F1A),
     textMuted: Color(0xFF5B6E69),
-    aurora: [Color(0xFF7FDCC0), Color(0xFF9ADFF0), Color(0xFFB9EBD9)],
     isDark: false,
   );
 
   @override
   ZtTokens copyWith({TextStyle? mono}) => ZtTokens(
         background: background,
-        backgroundDeep: backgroundDeep,
         accent: accent,
         accentAlt: accentAlt,
         join: join,
@@ -217,12 +215,11 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
         leave: leave,
         same: same,
         error: error,
-        glassFill: glassFill,
-        glassBorder: glassBorder,
+        surface: surface,
+        border: border,
         inputFill: inputFill,
         textPrimary: textPrimary,
         textMuted: textMuted,
-        aurora: aurora,
         isDark: isDark,
         mono: mono ?? this.mono,
       );
@@ -233,7 +230,6 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
     Color c(Color a, Color b) => Color.lerp(a, b, t)!;
     return ZtTokens(
       background: c(background, other.background),
-      backgroundDeep: c(backgroundDeep, other.backgroundDeep),
       accent: c(accent, other.accent),
       accentAlt: c(accentAlt, other.accentAlt),
       join: c(join, other.join),
@@ -241,14 +237,11 @@ class ZtTokens extends ThemeExtension<ZtTokens> {
       leave: c(leave, other.leave),
       same: c(same, other.same),
       error: c(error, other.error),
-      glassFill: c(glassFill, other.glassFill),
-      glassBorder: c(glassBorder, other.glassBorder),
+      surface: c(surface, other.surface),
+      border: c(border, other.border),
       inputFill: c(inputFill, other.inputFill),
       textPrimary: c(textPrimary, other.textPrimary),
       textMuted: c(textMuted, other.textMuted),
-      aurora: [
-        for (var i = 0; i < aurora.length; i++) c(aurora[i], other.aurora[i]),
-      ],
       isDark: t < 0.5 ? isDark : other.isDark,
       mono: TextStyle.lerp(mono, other.mono, t)!,
     );

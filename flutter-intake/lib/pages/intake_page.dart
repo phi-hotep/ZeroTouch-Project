@@ -102,8 +102,8 @@ class _IntakePageState extends ConsumerState<IntakePage> {
     final isLoading = submission.isLoading;
     final color = _actionColor(context, _action);
 
-    final form = GlassCard(
-      glow: color,
+    final form = ZtCard(
+      highlight: color,
       child: Form(
         key: _formKey,
         child: Column(
@@ -132,7 +132,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
               ),
             ),
             const SizedBox(height: 8),
-            GlowButton(
+            ZtButton(
               label: isLoading
                   ? 'Processing…'
                   : 'Submit ${_action.label.toLowerCase()}',
@@ -346,7 +346,7 @@ class _IntakePageState extends ConsumerState<IntakePage> {
           border: Border.all(
             color: _removeStaleAccess
                 ? t.move.withValues(alpha: 0.5)
-                : t.glassBorder,
+                : t.border,
           ),
         ),
         child: CheckboxListTile(
@@ -446,18 +446,9 @@ class _ActionSelector extends StatelessWidget {
                   border: Border.all(
                     color: a == selected
                         ? colorOf(a).withValues(alpha: 0.7)
-                        : t.glassBorder,
+                        : t.border,
                     width: a == selected ? 1.5 : 1,
                   ),
-                  boxShadow: a == selected
-                      ? [
-                          BoxShadow(
-                            color: colorOf(a).withValues(alpha: 0.3),
-                            blurRadius: 22,
-                            spreadRadius: -4,
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Material(
                   type: MaterialType.transparency,
@@ -602,7 +593,7 @@ class _PipelinePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.zt;
     final stages = _stages(action);
-    return GlassCard(
+    return ZtCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -676,12 +667,6 @@ class _Stage extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: color.withValues(alpha: 0.14),
                   border: Border.all(color: color.withValues(alpha: 0.6)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.3),
-                      blurRadius: 10,
-                    ),
-                  ],
                 ),
                 child: Text(
                   '$index',
@@ -697,16 +682,7 @@ class _Stage extends StatelessWidget {
                   child: Container(
                     width: 1.5,
                     margin: const EdgeInsets.symmetric(vertical: 4),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          color.withValues(alpha: 0.5),
-                          color.withValues(alpha: 0.08),
-                        ],
-                      ),
-                    ),
+                    color: color.withValues(alpha: 0.3),
                   ),
                 ),
             ],
