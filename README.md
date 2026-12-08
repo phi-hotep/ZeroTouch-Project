@@ -158,8 +158,9 @@ lives in config, Bicep parameters or Key Vault. Nothing in the code names a
 tenant. This section is the short path; [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 has every step with its reasoning and a troubleshooting table.
 
-> Tested so far on one tenant (the author's). A from-scratch deploy into a
-> second tenant is the next portability check.
+> Tested on 1 tenant (the author's). A from-scratch deploy into a second
+> tenant has not been done yet: if something in these steps doesn't work in
+> yours, please open an issue.
 
 ### What you need
 
@@ -421,7 +422,9 @@ ZeroTouch-Project/
 - [x] CI/CD: PR gate, deploy on merge, OIDC, automated cache purge
 - [x] Roster plan (read-only diff) with Pester suite
 - [x] Roster apply and the roster sync page, proven live against the tenant
-- [ ] Portability proof and this README
+- [x] This README (architecture, comparison, identities, deploy guide, cost)
+- [ ] Deploy into a second tenant from the README alone (deferred: tested on
+      1 tenant so far)
 - [ ] Public demo mode: read-only plan for anyone, apply behind an access code,
       demo users removed nightly
 - [ ] Demo video

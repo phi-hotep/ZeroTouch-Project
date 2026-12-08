@@ -214,17 +214,23 @@ UI notes (2026-12-06): a "command center" redesign of the whole web app (dark fi
 
 ### Day 5: Portability proof + docs
 
-- [ ] End-to-end test of the Day 4 scenario on the live deployment.
-- [ ] **Deploy to a second test tenant** from scratch using only the README.
-- [ ] README sections:
-  - [ ] Architecture diagram
-  - [ ] Why not Entra bulk create? (comparison table)
-  - [ ] Supported identities (cloud / synced / guest / excluded)
-  - [ ] Deploy in your own tenant
-  - [ ] Cost table + what was deliberately excluded
-  - [ ] Roadmap
+- [x] End-to-end test of the Day 4 scenario on the live deployment. (The Day 4 scenario already ran end to end on the live deployment, from the web app.)
+- [ ] **Deploy to a second test tenant** from scratch using only the README. (Deferred by the owner, cut order #2: the README says "tested on 1 tenant".)
+- [x] README sections:
+  - [x] Architecture diagram
+  - [x] Why not Entra bulk create? (comparison table)
+  - [x] Supported identities (cloud / synced / guest / excluded)
+  - [x] Deploy in your own tenant
+  - [x] Cost table + what was deliberately excluded
+  - [x] Roadmap
 
 **Acceptance:** someone else could deploy ZeroTouch to their tenant by following the README alone.
+
+**Day 5 outcome (2026-12-08): done, with the second-tenant deploy cut** (owner's choice, cut order #2). The acceptance is therefore met on paper, not proven: the README's deploy section is marked "tested on 1 tenant".
+- End-to-end test: covered by the Day 4 scenario, which ran from the live web app against the live Function, every step re-planned to NoChange. No new tenant writes on Day 5.
+- README rewritten for v2: architecture (Mermaid diagram of the whole footprint, plus the engine flow), comparison with Entra bulk create, supported identities, a seven-step deploy guide linking to `DEPLOYMENT.md`, expected cost (not measured from the bill) with the excluded services, roadmap. No em dashes.
+- `DEPLOYMENT.md` Phase 1: the license SKU is now optional (the `POWERAPPS_DEV` route is not reliable, see the 2026-12-05 finding), and the troubleshooting row matches.
+- Portability gaps found while writing it, documented rather than changed: `scripts/Test-Endpoint.ps1` assumes departments `Engineering` and `Sales` exist in config; `web.yml` deploys to a Cloudflare Pages project named `zerotouch` (hardcoded `--project-name`). A second-tenant deploy would be the place to fix them if they bite.
 
 ### Day 6: Public demo mode
 
