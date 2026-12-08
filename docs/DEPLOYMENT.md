@@ -434,6 +434,8 @@ Repo **Settings > Secrets and variables > Actions**.
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | (already exists) |
 | Secret | `CLOUDFLARE_ZONE_ID` | Cloudflare dashboard > your domain > Overview > API, **Zone ID** |
 | Secret | `CLOUDFLARE_PURGE_TOKEN` | from 8.4 |
+| Secret | `CF_ACCESS_CLIENT_ID` | Access service token id, from 8.7 (optional: only once the site is behind Access) |
+| Secret | `CF_ACCESS_CLIENT_SECRET` | Access service token secret, from 8.7 |
 | Variable | `AZURE_RESOURCE_GROUP` | `rg-zerotouch-v2` |
 | Variable | `AZURE_FUNCTIONAPP_NAME` | the `functionAppName` Bicep output |
 | Variable | `WEB_HOSTNAME` | the web app's custom domain, e.g. `zerotouch.example.com` (no `https://`) |
@@ -494,6 +496,57 @@ summary says the custom domain serves the new build.
 PRs from forks get neither secrets nor an OIDC token, so an outside
 contributor's PR can't reach Azure. Anyone with write access to the repo can,
 through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
+
+### 8.7 Invite-only web app (Cloudflare Access)
+
+The function key is compiled into `main.dart.js`, so anyone who can load the
+web app can call the Function. This step puts the web app behind Cloudflare
+Access: only the email addresses you list can load it (and its key). Everyone
+else gets a sign-in page. Access is free for up to 50 users.
+
+Do the steps in this order: until the key is rotated (step 5), the old key in
+already-downloaded copies of the app still works.
+
+1. **Custom domain app.** Cloudflare dashboard > **Zero Trust > Access >
+   Applications > Add an application > Self-hosted**. Public hostname: your
+   `WEB_HOSTNAME` (e.g. `zerotouch.example.com`). Policy: action **Allow**,
+   include **Emails** with your address (add others to invite them). Login
+   method: **One-time PIN** (a code sent by email; no identity provider
+   needed).
+2. **The `pages.dev` hostnames.** Pages also serves the same build at
+   `<project>.pages.dev` and at preview URLs, which step 1 does not cover. In
+   **Workers & Pages > your project > Settings > General**, enable the
+   **Access policy** (this protects preview URLs). Then follow Cloudflare's
+   [Enable Access on your pages.dev domain](https://developers.cloudflare.com/pages/configuration/preview-deployments/)
+   steps so `<project>.pages.dev` itself is protected too. Check both in a
+   private window: each must show the Access sign-in page.
+3. **Service token for CI.** `web.yml` downloads `main.dart.js` from the
+   custom domain to verify each deploy, so it needs to get through Access.
+   **Zero Trust > Access > Service credentials > Service tokens > Create**.
+   Copy the client id and secret (the secret is shown once). In the step 1
+   application, add a second policy: action **Service Auth**, include
+   **Service Token** = this token. Store them as repository secrets
+   `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
+4. **Check.** In a private window, the custom domain asks for an email; your
+   address gets a code and the app loads.
+5. **Rotate the Function key.** Generate a new host default key (the old one
+   stops working at once, including in the live web app until step 6):
+
+   ```powershell
+   az functionapp keys set -g rg-zerotouch-v2 -n <functionAppName> `
+     --key-type functionKeys --key-name default
+   az functionapp keys list -g rg-zerotouch-v2 -n <functionAppName> `
+     --query functionKeys.default -o tsv
+   ```
+
+6. Put the new key in the `FUNCTION_KEY` repository secret, then run the Web
+   workflow by hand (**Actions > Web > Run workflow**). Its final step must
+   say the custom domain serves the new build (it now authenticates with the
+   service token).
+
+`api.yml` reads the key live from Azure, so it keeps working after rotation.
+Someone you invite can still copy the key out of the JavaScript; the real fix
+(Entra ID sign-in instead of a key) is planned for v2.1.
 
 ---
 
