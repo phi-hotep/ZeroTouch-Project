@@ -510,6 +510,7 @@ through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 | Email fails with 401 / 403 (the logged message says which) | Domain not verified: `senderEmail` must be on the domain verified in Resend, and a domain-restricted key must allow it. Invalid key: wrong or revoked, or the `Zt_EmailApiKey` App Setting shows the literal `@Microsoft.KeyVault(...)` (secret missing from the vault while `enableEmail = true`). |
 | Email fails with 429 | Resend's daily cap (100 on the free tier). It resets the next day. |
 | `Get-ZtSecret: secret not found` | App Setting names must be `Zt_TenantId` etc. (underscores). |
+| Mover or Leaver answers 404 "No ZeroTouch-managed user matches" | The account is unknown, or outside the managed scope (`employeeId` set and `employeeType = "ZeroTouch"`): ZeroTouch never moves or offboards anyone else. For accounts created before v2, tag them with `engine/Invoke-Adoption.ps1` first. |
 | `Get-MgUserMemberOf` denied (Leaver) | Add `Directory.Read.All` to the app and re-consent. |
 | Engine not loading in Function | Did you run `Copy-Engine.ps1` before publishing? `shared/` must contain the 4 modules + config.json. |
 | `Bad state: FUNCTION_URL is not set` in the web app | Web build shipped without the `--dart-define` flags (or a stale cache is being served). Follow the Phase 7 redeploy checklist. |

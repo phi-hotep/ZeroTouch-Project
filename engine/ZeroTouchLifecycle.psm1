@@ -68,7 +68,8 @@ function Invoke-ZtMove {
     )
     $isWhatIf = $WhatIfPreference -eq $true
     $cfg  = Get-ZtConfig
-    $user = Resolve-ZtUser -Identity $Identity
+    # Managed users only (v2 rule 1): refused before any change.
+    $user = Resolve-ZtUser -Identity $Identity -ManagedOnly
     Write-ZtLog "=== Move: $($user.UserPrincipalName) -> $NewDepartment ===" -Level INFO
 
     # Profile and manager (each skips synced users itself)

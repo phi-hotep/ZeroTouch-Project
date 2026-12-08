@@ -1,7 +1,8 @@
 <#
     Department rules and UPN computation (ZeroTouch.Common): the single source the
-    Joiner, the Mover and the roster plan share. Also Send-ZtEmail, the one place
-    that calls the email provider (Resend).
+    Joiner, the Mover and the roster plan share. Also the managed-scope test
+    (Test-ZtManagedUser) and Send-ZtEmail, the one place that calls the email
+    provider (Resend).
 #>
 
 BeforeAll {
@@ -65,6 +66,29 @@ Describe 'Get-ZtUserPrincipalName' {
     It 'honors a custom upnFormat' {
         (Get-ZtUserPrincipalName -GivenName 'Ada' -Surname 'Byron' -UpnFormat '{surname}.{givenName}' -Domain 'contoso.test').MailNickname |
             Should -Be 'byron.ada'
+    }
+}
+
+Describe 'Test-ZtManagedUser' {
+
+    It 'is <Expected> for employeeId <Id> and employeeType <Type>' -ForEach @(
+        @{ Id = 'E1'; Type = 'ZeroTouch'; Expected = $true }
+        @{ Id = ' E1 '; Type = ' ZeroTouch '; Expected = $true }
+        @{ Id = 'E1'; Type = 'zerotouch'; Expected = $false }
+        @{ Id = 'E1'; Type = 'ZeroTouchDemo'; Expected = $false }
+        @{ Id = 'E1'; Type = $null; Expected = $false }
+        @{ Id = $null; Type = 'ZeroTouch'; Expected = $false }
+        @{ Id = '  '; Type = 'ZeroTouch'; Expected = $false }
+    ) {
+        Test-ZtManagedUser ([pscustomobject]@{ EmployeeId = $Id; EmployeeType = $Type }) | Should -Be $Expected
+    }
+
+    It 'reads a hashtable as well as an object' {
+        Test-ZtManagedUser @{ EmployeeId = 'E1'; EmployeeType = 'ZeroTouch' } | Should -BeTrue
+    }
+
+    It 'is false for no user at all' {
+        Test-ZtManagedUser $null | Should -BeFalse
     }
 }
 

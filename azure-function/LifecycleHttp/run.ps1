@@ -123,5 +123,10 @@ try {
 catch {
     # Also visible in Application Insights via the console.
     Write-Host "ERROR LifecycleHttp: $($_.Exception.Message)"
-    Write-JsonResponse ([HttpStatusCode]::InternalServerError) @{ ok = $false; error = $_.Exception.Message }
+    # Unknown user, or one outside the managed scope (Mover/Leaver): the caller's
+    # mistake, not a server fault. The engine gives both cases the same message.
+    $status = if ($_.Exception -is [System.Management.Automation.ItemNotFoundException]) {
+        [HttpStatusCode]::NotFound
+    } else { [HttpStatusCode]::InternalServerError }
+    Write-JsonResponse $status @{ ok = $false; error = $_.Exception.Message }
 }

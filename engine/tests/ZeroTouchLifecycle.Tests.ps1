@@ -241,6 +241,17 @@ Describe 'Invoke-ZtMove' {
         }
     }
 
+    It 'looks the user up in the managed scope only, and changes nothing when refused' {
+        Invoke-ZtMove -Identity 'ada@contoso.test' -NewDepartment 'Sales' -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName ZeroTouchLifecycle Resolve-ZtUser -Times 1 -Exactly -ParameterFilter { $ManagedOnly }
+
+        Mock -ModuleName ZeroTouchLifecycle Resolve-ZtUser { throw [System.Management.Automation.ItemNotFoundException]::new('No ZeroTouch-managed user matches') }
+        { Invoke-ZtMove -Identity 'admin@contoso.test' -NewDepartment 'Sales' -Confirm:$false } |
+            Should -Throw -ExceptionType ([System.Management.Automation.ItemNotFoundException])
+        Should -Invoke -ModuleName ZeroTouchLifecycle Set-ZtUserProfile -Times 1 -Exactly   # the first call only
+        Should -Invoke -ModuleName ZeroTouchLifecycle Add-ZtUserToGroups -Times 1 -Exactly
+    }
+
     It 'sets the profile and manager, grants the new access, and strips the old with -RemoveStale' {
         Invoke-ZtMove -Identity 'ada@contoso.test' -NewDepartment 'Sales' -JobTitle 'Lead' -ManagerId 'boss@contoso.test' -RemoveStale -Confirm:$false | Out-Null
 

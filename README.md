@@ -145,7 +145,7 @@ invisible to it.
 | **Synced from on-prem AD** (`onPremisesSyncEnabled = true`), managed | Cloud-side actions only: cloud groups and licenses. Name, department, title, manager and account status are mastered in AD, so the plan flags those changes as "must be done in AD" and apply skips them. A synced leaver is reported, not offboarded: disable it in AD. Offboarding never touches on-prem synced groups. |
 | **New joiner in a hybrid tenant** | Created as a cloud-only account, with a plan warning: if the person should exist in AD, create them there instead. |
 | **Guest** (`userType = Guest`) | Out of scope. A roster row with a `userType` other than `Member` is rejected as an error. |
-| **Excluded**: admins, service accounts, shared mailboxes, rooms, anyone without the two attributes | Never planned for, never modified, never reported as a leaver. A conflict with one of these accounts (for example a joiner's UPN already taken) is reported without naming the account. |
+| **Excluded**: admins, service accounts, shared mailboxes, rooms, anyone without the two attributes | Never planned for, never modified, never reported as a leaver. A single-request Mover or Leaver naming one of them is refused (HTTP 404, same answer as an unknown account). A conflict with one of these accounts (for example a joiner's UPN already taken) is reported without naming the account. |
 | **Disabled managed user** | Not a leaver (already offboarded). A roster row that matches one is an error: re-hiring is manual. |
 | **Users created before roster sync** | Invisible until tagged. `engine/Invoke-Adoption.ps1` sets `employeeId` and `employeeType` from a mapping file (dry run unless `-Execute`), so the first sync does not see them as unknown. |
 
