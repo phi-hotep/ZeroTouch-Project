@@ -55,12 +55,15 @@ registrations):
 4. **Grant admin consent** → all three must show "Granted".
 5. **Identity → Groups** → create Security groups (e.g. Engineering, Sales,
    Finance). Copy each **Object ID**.
-6. Activate a free license SKU: at **make.powerapps.com**, sign in with a
-   **native tenant admin account** (not a personal MSA) and accept the free
-   Developer Plan. A `POWERAPPS_DEV` SKU then appears in the tenant.
+6. Optional: a license SKU to assign. Without one, every license stage logs
+   `SIMULATING` and the rest of the pipeline runs normally, so you can skip
+   this step. The free Power Apps Developer Plan (`POWERAPPS_DEV`, accepted at
+   **make.powerapps.com** with a native tenant admin account) used to provide
+   one, but it is not reliably available: on the author's tenant it could not
+   be re-activated once the default environment had been re-created.
 
 **Checkpoint:** you have tenant ID, client ID, client secret, three consented
-permissions, group object IDs, and a `POWERAPPS_DEV` SKU.
+permissions and group object IDs (plus a SKU, if you have one).
 
 > Admin consent needs the Global Administrator role. If permissions still fail
 > after consent, wait 5–15 min for propagation.
@@ -499,7 +502,7 @@ through a PR's what-if job: keep write access to yourself (see V2_PLAN, v2.1).
 | Symptom | Cause / fix |
 |---|---|
 | Insufficient privileges (Graph) | Admin consent not granted, or a permission missing. Wait 5–15 min after consent. |
-| License stage always SIMULATING | No matching SKU with free units. Put `POWERAPPS_DEV` in the department's `licenseSkus`. |
+| License stage always SIMULATING | No matching SKU with free units in the tenant (`Get-MgSubscribedSku`). Expected if the tenant has none. Otherwise put its `SkuPartNumber` in the department's `licenseSkus`. |
 | Engine loads but Graph cmdlets are missing | `azure-function/Modules/` wasn't bundled. Run `Copy-Engine.ps1` (without `-SkipModules`) and re-publish. |
 | `Secret ... not found` or Graph auth fails right after deploy | Key Vault references not resolved yet: seed the vault (4.3), then `az functionapp restart`. Portal → Function App → Environment variables shows each reference's status. |
 | 401 with a key from `function keys list` | On Flex that list is empty; use the host key (`az functionapp keys list --query functionKeys.default`). |
