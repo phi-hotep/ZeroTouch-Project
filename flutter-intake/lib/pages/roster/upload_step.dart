@@ -95,9 +95,9 @@ class _UploadStepState extends ConsumerState<UploadStep> {
           onDragEntered: (_) => setState(() => _dragging = true),
           onDragExited: (_) => setState(() => _dragging = false),
           onDragDone: _dropped,
-          child: GlassCard(
+          child: ZtCard(
             padding: EdgeInsets.zero,
-            glow: _dragging || busy ? t.accent : null,
+            highlight: _dragging || busy ? t.accent : null,
             borderColor: Colors.transparent,
             child: _DashedFrame(
               active: _dragging || busy,
@@ -152,19 +152,8 @@ class _DropPrompt extends StatelessWidget {
             height: 72,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  t.accent.withValues(alpha: 0.35),
-                  t.accent.withValues(alpha: 0.04),
-                ],
-              ),
+              color: t.accent.withValues(alpha: 0.12),
               border: Border.all(color: t.accent.withValues(alpha: 0.5)),
-              boxShadow: [
-                BoxShadow(
-                  color: t.accent.withValues(alpha: 0.35),
-                  blurRadius: 30,
-                ),
-              ],
             ),
             child: Icon(Icons.upload_file_rounded, color: t.accent, size: 32),
           ),
@@ -188,7 +177,7 @@ class _DropPrompt extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        GlowButton(
+        ZtButton(
           label: 'Browse files',
           icon: Icons.folder_open_rounded,
           onPressed: onBrowse,
@@ -215,7 +204,7 @@ class _Planning extends StatelessWidget {
           child: CircularProgressIndicator(
             strokeWidth: 3,
             color: t.accent,
-            backgroundColor: t.glassBorder,
+            backgroundColor: t.border,
           ),
         ),
         const SizedBox(height: 22),
@@ -237,7 +226,7 @@ class _Planning extends StatelessWidget {
             child: LinearProgressIndicator(
               minHeight: 3,
               color: t.accent,
-              backgroundColor: t.glassBorder,
+              backgroundColor: t.border,
             ),
           ),
         ),
@@ -263,7 +252,7 @@ class _ColumnsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.zt;
-    return GlassCard(
+    return ZtCard(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -374,7 +363,7 @@ class _SafetyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.zt;
-    return GlassCard(
+    return ZtCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -89,9 +89,9 @@ class _PlanRowTileState extends State<PlanRowTile> {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: t.glassFill,
+        color: t.surface,
         border: Border.all(
-          color: _open ? style.color.withValues(alpha: 0.4) : t.glassBorder,
+          color: _open ? style.color.withValues(alpha: 0.4) : t.border,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -99,18 +99,7 @@ class _PlanRowTileState extends State<PlanRowTile> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 3,
-              decoration: BoxDecoration(
-                color: style.color,
-                boxShadow: [
-                  BoxShadow(
-                    color: style.color.withValues(alpha: 0.6),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-            ),
+            Container(width: 3, color: style.color),
             Expanded(
               child: Material(
                 type: MaterialType.transparency,
@@ -440,7 +429,7 @@ class _Details extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Divider(color: t.glassBorder, height: 1),
+          Divider(color: t.border, height: 1),
           const SizedBox(height: 14),
           if (blocks.isEmpty)
             Text(

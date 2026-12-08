@@ -247,7 +247,7 @@ class _FileBar extends StatelessWidget {
     final time = at == null
         ? ''
         : ' · planned ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    return GlassCard(
+    return ZtCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Row(
         children: [
@@ -321,8 +321,7 @@ class _LicenseStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.zt;
-    return GlassCard(
-      blur: false,
+    return ZtCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       radius: 16,
       child: Wrap(
@@ -427,12 +426,6 @@ class _SectionState extends State<_Section> {
                     decoration: BoxDecoration(
                       color: style.color,
                       borderRadius: BorderRadius.circular(2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: style.color.withValues(alpha: 0.7),
-                          blurRadius: 10,
-                        ),
-                      ],
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -519,7 +512,7 @@ class ApplyBar extends ConsumerWidget {
               );
 
     final enabled = plan.canApply && !state.planning;
-    final button = GlowButton(
+    final button = ZtButton(
       key: const ValueKey('applyButton'),
       label: n == 0 ? 'Apply' : 'Apply $n action${n == 1 ? '' : 's'}',
       icon: s.guardrailTriggered ? Icons.shield_outlined : Icons.bolt_rounded,
@@ -527,10 +520,10 @@ class ApplyBar extends ConsumerWidget {
       onPressed: enabled ? () => confirmAndApply(context, ref, s) : null,
     );
 
-    return GlassCard(
+    return ZtCard(
       radius: 20,
       padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
-      glow: enabled ? (s.guardrailTriggered ? t.leave : t.accent) : null,
+      highlight: enabled ? (s.guardrailTriggered ? t.leave : t.accent) : null,
       child: LayoutBuilder(
         builder: (context, c) {
           final text = Column(

@@ -78,12 +78,12 @@ class _Done extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GlassCard(
-          glow: color,
+        ZtCard(
+          highlight: color,
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
           child: Column(
             children: [
-              _HaloIcon(
+              _StatusIcon(
                 icon:
                     allGood ? Icons.check_rounded : Icons.priority_high_rounded,
                 color: color,
@@ -114,7 +114,7 @@ class _Done extends ConsumerWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  GlowButton(
+                  ZtButton(
                     key: const ValueKey('downloadReport'),
                     label: 'Download CSV report',
                     icon: Icons.download_rounded,
@@ -209,11 +209,11 @@ class _ResultRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: t.glassFill,
+        color: t.surface,
         border: Border.all(
           color: row.status == ApplyStatus.failed
               ? t.leave.withValues(alpha: 0.45)
-              : t.glassBorder,
+              : t.border,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -337,12 +337,12 @@ class _Refused extends ConsumerWidget {
       'tooManyActions' => 'Apply refused: too many actions for one run',
       _ => 'Apply refused',
     };
-    return GlassCard(
-      glow: t.leave,
+    return ZtCard(
+      highlight: t.leave,
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
       child: Column(
         children: [
-          _HaloIcon(icon: Icons.block_rounded, color: t.leave),
+          _StatusIcon(icon: Icons.block_rounded, color: t.leave),
           const SizedBox(height: 20),
           Text(
             title,
@@ -374,7 +374,7 @@ class _Refused extends ConsumerWidget {
             spacing: 12,
             runSpacing: 12,
             children: [
-              GlowButton(
+              ZtButton(
                 label: 'Back to review',
                 icon: Icons.arrow_back_rounded,
                 onPressed: () =>
@@ -405,12 +405,12 @@ class _Unknown extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.zt;
     final err = ref.watch(rosterProvider).error;
-    return GlassCard(
-      glow: t.move,
+    return ZtCard(
+      highlight: t.move,
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
       child: Column(
         children: [
-          _HaloIcon(icon: Icons.help_outline_rounded, color: t.move),
+          _StatusIcon(icon: Icons.help_outline_rounded, color: t.move),
           const SizedBox(height: 20),
           Text(
             'The outcome could not be confirmed',
@@ -438,7 +438,7 @@ class _Unknown extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 24),
-          GlowButton(
+          ZtButton(
             label: 'Plan again to check',
             icon: Icons.fact_check_outlined,
             busy: planning,
@@ -450,8 +450,8 @@ class _Unknown extends ConsumerWidget {
   }
 }
 
-class _HaloIcon extends StatelessWidget {
-  const _HaloIcon({required this.icon, required this.color});
+class _StatusIcon extends StatelessWidget {
+  const _StatusIcon({required this.icon, required this.color});
 
   final IconData icon;
   final Color color;
@@ -463,16 +463,8 @@ class _HaloIcon extends StatelessWidget {
       height: 76,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [
-            color.withValues(alpha: 0.35),
-            color.withValues(alpha: 0.05),
-          ],
-        ),
+        color: color.withValues(alpha: 0.12),
         border: Border.all(color: color.withValues(alpha: 0.6), width: 1.5),
-        boxShadow: [
-          BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 36),
-        ],
       ),
       child: Icon(icon, color: color, size: 38),
     );

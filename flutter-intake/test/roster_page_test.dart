@@ -69,8 +69,8 @@ Future<void> _plan(WidgetTester tester, ProviderContainer c) async {
   await tester.pumpAndSettle();
 }
 
-GlowButton _applyButton(WidgetTester tester) =>
-    tester.widget<GlowButton>(find.byKey(_apply));
+ZtButton _applyButton(WidgetTester tester) =>
+    tester.widget<ZtButton>(find.byKey(_apply));
 
 void main() {
   testWidgets('starts on the upload step', (tester) async {

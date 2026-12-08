@@ -1,75 +1,40 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Frosted glass surface: blurred backdrop, translucent fill, hairline border,
-/// and an optional colored glow.
-class GlassCard extends StatelessWidget {
-  const GlassCard({
+/// Flat card: solid surface and a hairline border. [highlight] colors the
+/// border to mark the card as active (selected action, guardrail, drop zone).
+class ZtCard extends StatelessWidget {
+  const ZtCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(24),
-    this.radius = 22,
-    this.glow,
+    this.radius = 18,
+    this.highlight,
     this.borderColor,
-    this.blur = true,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
-  final Color? glow;
+  final Color? highlight;
   final Color? borderColor;
-
-  /// Off for cards repeated in long lists (a backdrop blur per row is costly).
-  final bool blur;
 
   @override
   Widget build(BuildContext context) {
     final t = context.zt;
-    final shape = BorderRadius.circular(radius);
-    Widget body = DecoratedBox(
+    return Container(
+      padding: padding,
       decoration: BoxDecoration(
-        borderRadius: shape,
-        color: t.glassFill,
-        border: Border.all(color: borderColor ?? t.glassBorder),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: t.isDark ? 0.06 : 0.55),
-            Colors.white.withValues(alpha: t.isDark ? 0.015 : 0.25),
-          ],
+        borderRadius: BorderRadius.circular(radius),
+        color: t.surface,
+        border: Border.all(
+          color: borderColor ??
+              highlight?.withValues(alpha: t.isDark ? 0.55 : 0.6) ??
+              t.border,
         ),
       ),
-      child: Padding(padding: padding, child: child),
-    );
-    if (blur) {
-      body = BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: body,
-      );
-    }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: shape,
-        boxShadow: [
-          if (glow != null)
-            BoxShadow(
-              color: glow!.withValues(alpha: t.isDark ? 0.28 : 0.22),
-              blurRadius: 40,
-              spreadRadius: -6,
-            ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: t.isDark ? 0.35 : 0.06),
-            blurRadius: 30,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: ClipRRect(borderRadius: shape, child: body),
+      child: child,
     );
   }
 }
@@ -103,17 +68,12 @@ class PageHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        ShaderMask(
-          shaderCallback: (r) => LinearGradient(
-            colors: [t.textPrimary, Color.lerp(t.textPrimary, t.accent, 0.55)!],
-          ).createShader(r),
-          child: Text(
-            title,
-            style: context.text.displaySmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1.2,
-              color: Colors.white,
-            ),
+        Text(
+          title,
+          style: context.text.displaySmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -1.2,
+            color: t.textPrimary,
           ),
         ),
         const SizedBox(height: 10),
@@ -195,7 +155,7 @@ class CountUp extends StatelessWidget {
   }
 }
 
-/// Glass tile with a big glowing number: the plan and results counters.
+/// Card with a big number: the plan and results counters.
 class StatTile extends StatelessWidget {
   const StatTile({
     super.key,
@@ -221,10 +181,9 @@ class StatTile extends StatelessWidget {
     final c = active ? color : t.textMuted.withValues(alpha: 0.7);
     return Semantics(
       label: '$label: $value',
-      child: GlassCard(
+      child: ZtCard(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        glow: active ? color : null,
-        borderColor: active ? color.withValues(alpha: 0.35) : null,
+        borderColor: active ? color.withValues(alpha: 0.45) : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -260,15 +219,7 @@ class StatTile extends StatelessWidget {
                 fontSize: 40,
                 height: 1,
                 fontWeight: FontWeight.w700,
-                color: active ? t.textPrimary : t.textMuted,
-                shadows: active
-                    ? [
-                        Shadow(
-                          color: color.withValues(alpha: 0.6),
-                          blurRadius: 24,
-                        ),
-                      ]
-                    : null,
+                color: active ? color : t.textMuted,
               ),
             ),
             if (caption != null) ...[
@@ -409,14 +360,6 @@ class StepIndicator extends StatelessWidget {
                     done ? t.accent : c.withValues(alpha: active ? 0.16 : 0.06),
                 border:
                     Border.all(color: c.withValues(alpha: active ? 0.9 : 0.4)),
-                boxShadow: active
-                    ? [
-                        BoxShadow(
-                          color: t.accent.withValues(alpha: 0.45),
-                          blurRadius: 16,
-                        ),
-                      ]
-                    : null,
               ),
               child: done
                   ? Icon(
@@ -450,13 +393,7 @@ class StepIndicator extends StatelessWidget {
             child: Container(
               height: 1.5,
               margin: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: done
-                      ? [t.accent, t.accent]
-                      : [t.glassBorder, t.glassBorder],
-                ),
-              ),
+              color: done ? t.accent : t.border,
             ),
           ),
         );
@@ -483,7 +420,7 @@ class StepIndicator extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: (current + 1) / steps.length,
                   minHeight: 4,
-                  backgroundColor: t.glassBorder,
+                  backgroundColor: t.border,
                   color: t.accent,
                 ),
               ),
@@ -496,9 +433,9 @@ class StepIndicator extends StatelessWidget {
   }
 }
 
-/// Primary call to action: gradient fill with a soft glow.
-class GlowButton extends StatelessWidget {
-  const GlowButton({
+/// Primary call to action: solid fill in the action's color.
+class ZtButton extends StatelessWidget {
+  const ZtButton({
     super.key,
     required this.label,
     required this.onPressed,
@@ -523,21 +460,7 @@ class GlowButton extends StatelessWidget {
       duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        boxShadow: enabled
-            ? [
-                BoxShadow(
-                  color: base.withValues(alpha: 0.45),
-                  blurRadius: 28,
-                  spreadRadius: -4,
-                ),
-              ]
-            : null,
-        gradient: enabled
-            ? LinearGradient(
-                colors: [base, Color.lerp(base, t.accentAlt, 0.45)!],
-              )
-            : null,
-        color: enabled ? null : t.textMuted.withValues(alpha: 0.18),
+        color: enabled ? base : t.textMuted.withValues(alpha: 0.18),
       ),
       child: Material(
         type: MaterialType.transparency,

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../pages/intake_page.dart';
 import '../pages/roster_page.dart';
 import '../theme/app_theme.dart';
-import 'aurora_background.dart';
 
 /// Which page the shell shows: 0 = single request, 1 = roster sync.
 final navIndexProvider = StateProvider<int>((ref) => 0);
@@ -19,20 +18,18 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final index = ref.watch(navIndexProvider);
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AuroraBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              const _TopBar(),
-              Expanded(
-                child: IndexedStack(
-                  index: index,
-                  children: const [IntakePage(), RosterPage()],
-                ),
+      backgroundColor: context.zt.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            const _TopBar(),
+            Expanded(
+              child: IndexedStack(
+                index: index,
+                children: const [IntakePage(), RosterPage()],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -74,8 +71,8 @@ class _TopBar extends ConsumerWidget {
                   onPressed: () => ref.read(themeModeProvider.notifier).state =
                       mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
                   style: IconButton.styleFrom(
-                    backgroundColor: t.glassFill,
-                    side: BorderSide(color: t.glassBorder),
+                    backgroundColor: t.surface,
+                    side: BorderSide(color: t.border),
                   ),
                   icon: Icon(
                     mode == ThemeMode.dark
@@ -134,7 +131,7 @@ class _Brand extends StatelessWidget {
   }
 }
 
-/// The ZeroTouch mark: a glowing gradient tile with a stylized Z.
+/// The ZeroTouch mark: a solid accent tile with a stylized Z.
 class ZtLogoMark extends StatelessWidget {
   const ZtLogoMark({super.key, this.size = 34});
 
@@ -148,17 +145,7 @@ class ZtLogoMark extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.3),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [t.accent, t.accentAlt],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: t.accent.withValues(alpha: 0.5),
-            blurRadius: size * 0.6,
-          ),
-        ],
+        color: t.accent,
       ),
       alignment: Alignment.center,
       child: Text(
@@ -174,7 +161,7 @@ class ZtLogoMark extends StatelessWidget {
   }
 }
 
-/// Segmented navigation with a sliding glass indicator.
+/// Segmented navigation with a sliding indicator.
 class _NavPill extends StatelessWidget {
   const _NavPill({
     required this.labels,
@@ -197,9 +184,9 @@ class _NavPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: t.glassFill,
+        color: t.surface,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: t.glassBorder),
+        border: Border.all(color: t.border),
       ),
       child: SizedBox(
         height: 38,
@@ -221,12 +208,6 @@ class _NavPill extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                   color: t.accent.withValues(alpha: t.isDark ? 0.16 : 0.14),
                   border: Border.all(color: t.accent.withValues(alpha: 0.45)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: t.accent.withValues(alpha: 0.25),
-                      blurRadius: 18,
-                    ),
-                  ],
                 ),
               ),
             ),

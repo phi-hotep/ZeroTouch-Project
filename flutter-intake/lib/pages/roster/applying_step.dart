@@ -74,8 +74,8 @@ class _ApplyingStepState extends ConsumerState<ApplyingStep> {
         ),
     ];
 
-    return GlassCard(
-      glow: t.accent,
+    return ZtCard(
+      highlight: t.accent,
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
       child: Column(
         children: [
@@ -107,7 +107,7 @@ class _ApplyingStepState extends ConsumerState<ApplyingStep> {
                       value: v,
                       minHeight: 6,
                       color: t.accent,
-                      backgroundColor: t.glassBorder,
+                      backgroundColor: t.border,
                     ),
                   ),
                 ),
