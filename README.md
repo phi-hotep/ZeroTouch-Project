@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/phi-hotep/ZeroTouch-Project/actions/workflows/ci.yml/badge.svg)](https://github.com/phi-hotep/ZeroTouch-Project/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-14B8A6.svg)](LICENSE)
-[![Live Demo](https://img.shields.io/badge/demo-zerotouch.huguesbomokin.ca-0F6E56.svg)](https://zerotouch.huguesbomokin.ca)
+[![Live app](https://img.shields.io/badge/live%20app-invite--only-0F6E56.svg)](https://zerotouch.huguesbomokin.ca)
 
 ![ZeroTouch thumbnail](docs/zerotouch-thumbnail.png)
 
-**Live demo:** [zerotouch.huguesbomokin.ca](https://zerotouch.huguesbomokin.ca)
+**Live app:** [zerotouch.huguesbomokin.ca](https://zerotouch.huguesbomokin.ca)
+(invite-only: it writes to a real tenant, so it sits behind Cloudflare Access.
+Ask the author for access.)
 
 In any company, when someone joins, changes departments, or leaves, IT has to
 create their account, set their access, and shut everything down cleanly on
@@ -72,7 +74,7 @@ flowchart LR
     ENG -- "REST" --> RESEND["Resend<br/>(email)"]
 
     GH["GitHub Actions<br/>(OIDC, no Azure secrets)"] -. "deploy on merge" .-> Azure
-    GH -. "deploy on merge" .-> CF["Cloudflare Pages"]
+    GH -. "deploy on merge" .-> CF["Cloudflare Pages<br/>behind Cloudflare Access<br/>(invite-only)"]
     CF -. serves .-> WEB
 ```
 
@@ -371,10 +373,18 @@ budget alert as the backstop. Nothing costs money while idle.
 - **Public repo, private values.** Workflow logs are public, so config and
   what-if output are never printed (`scripts/Show-ZtWhatIf.ps1` shows change
   types only).
-- **The function key is not a real secret.** It is compiled into the web app's
-  JavaScript, so anyone can read it. That is a deliberate trade-off for a demo
-  against a test tenant, not a production pattern. The fix (Entra ID sign-in
-  with Easy Auth, no key in the browser) is planned for v2.1.
+- **The web app is invite-only.** The function key is compiled into the web
+  app's JavaScript, so whoever can load the app can read it. The app (custom
+  domain, `pages.dev` and every deployment URL) therefore sits behind
+  Cloudflare Access: only listed email addresses get in, with a one-time code.
+  The key was rotated once the app was locked, so the copy that used to be
+  public no longer works. An invited user can still read the key: the real fix
+  (Entra ID sign-in with Easy Auth, no key in the browser) is planned for v2.1.
+  Setup: `docs/DEPLOYMENT.md` 8.7.
+- **Managed scope everywhere.** Single-request Movers and Leavers, like roster
+  sync, only ever touch accounts with an `employeeId` and `employeeType =
+  "ZeroTouch"`. Any other account is refused with the same 404 as an unknown
+  one, so the API can't be used to probe which accounts exist.
 - This project runs against a personal test tenant with no real organizational
   data. A tenant id or client id is an identifier, not a credential.
 
@@ -425,13 +435,15 @@ ZeroTouch-Project/
 - [x] This README (architecture, comparison, identities, deploy guide, cost)
 - [ ] Deploy into a second tenant from the README alone (deferred: tested on
       1 tenant so far)
-- [ ] Public demo mode: read-only plan for anyone, apply behind an access code,
-      demo users removed nightly
+- [x] Invite-only live app (Cloudflare Access, key rotated) and the managed
+      scope enforced on single requests too
 - [ ] Demo video
 
 **v2.1 (hardening):**
 
 - Entra ID sign-in (Easy Auth + MSAL) instead of the function key
+- Public demo mode: read-only plan for anyone, apply behind an access code,
+  demo users removed nightly (planned for v2, deferred)
 - Managed identity for Graph, removing the client secret
 - Async apply (queue + status endpoint), removing the per-run cap
 - Graph `$batch` in the stage functions

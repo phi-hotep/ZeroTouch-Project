@@ -242,11 +242,19 @@ UI notes (2026-12-06): a "command center" redesign of the whole web app (dark fi
 
 **Acceptance:** without the access code, apply is refused; demo users disappear after the nightly run.
 
+**Day 6 outcome (2026-12-08): cut** (owner's choice, cut order #1), **replaced by a lockdown.** Checking the trade-offs showed the live site was more open than demo mode would have made it: the function key sat in the public JavaScript, `LifecycleHttp` executes for real, and the single-request Mover and Leaver did not check the managed scope, so anyone could create users and move or disable any non-admin account. Instead of a public demo:
+- **Managed-scope guard** (PR #10): `Test-ZtManagedUser` (Common) is the one definition of managed scope, used by roster sync and by `Resolve-ZtUser -ManagedOnly`, which `Invoke-ZtMove` and `Invoke-ZtOffboarding` always call. An unknown or unmanaged account is refused before any change, with the same `ItemNotFoundException` message for both cases (no account probing); `run.ps1` answers 404. Also fixed: quotes in the identity are escaped in the Graph `$filter`. Applies to the CLI and the watcher too (trigger-agnostic): pre-v2 accounts must be adopted first. Pester 115/115 (+18).
+- **Invite-only web app** (Cloudflare Access, `DEPLOYMENT.md` 8.7): one Access application for the custom domain (owner's email, one-time PIN), one for `zerotouch.pages.dev` and `*.zerotouch.pages.dev` (deployment URLs). The bare `pages.dev` hostname only saved through "Switch to custom input"; the plain form dropped it silently. All four checked unauthenticated: each redirects to the Access login, `main.dart.js` included.
+- **Key rotated** after Access was on: the old, public key now gets 401. The new one went from Azure to the clipboard to the `FUNCTION_KEY` secret without being displayed.
+- **CI through Access:** `web.yml`'s deploy check sends a service token (`CF_ACCESS_CLIENT_ID`/`_SECRET`, Service Auth policy on the custom-domain app). The first run failed because the GitHub secrets held other values than the token's; re-pasted, the manual Web run passed every step.
+- Verified live: a read-only roster plan from the locked app (new key works); a Mover for an unknown account answered 404 with the managed-scope message, nothing written.
+- Public demo mode moves to v2.1 (section 6). The project still has no hard-delete path.
+
 ### Day 7: Show it
 
 - [ ] 60-second demo video: CSV with errors, plan flags them + license warning, fix, apply, users visible in Entra.
 - [ ] LinkedIn post + profile project update.
-- [ ] DEPLOYMENT.md: function key in compiled JS remains a known limitation, fixed in v2.1.
+- [x] DEPLOYMENT.md: function key in compiled JS remains a known limitation, fixed in v2.1. (Done with the lockdown: `DEPLOYMENT.md` 8.7 and the README security notes.)
 
 ---
 
@@ -286,6 +294,7 @@ UI notes (2026-12-06): a "command center" redesign of the whole web app (dark fi
 | Separate, lower-privilege OIDC identity for PR what-if | v2 uses one deploy identity (Contributor on the RG) for both what-if and deploy, so anyone with write access could run arbitrary Azure commands from a PR. Fine while the owner is the only writer |
 | Guest invitations (`userType`, sponsor, end date) | Different lifecycle from the HR roster |
 | Observability: custom events, KQL workbook, failure-rate alert | v2 ships with basic App Insights |
+| Public demo mode (old Day 6: public read-only plan, apply behind an access code, demo limits, nightly cleanup of `demo-` users, Turnstile) | Cut from v2 for the lockdown (see "Day 6 outcome"). Would add the project's only hard-delete path |
 | PowerShell 7.6 once GA | One-line Bicep parameter change |
 
 ### v3: Product
